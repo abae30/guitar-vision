@@ -1,6 +1,6 @@
 # Guitar CV
 
-Play your guitar in front of your iPhone, and the tab writes itself while you play.
+Play your guitar in front of your Mac or iPhone, and the tab writes itself while you play.
 
 Any pitch can be played in several places on a guitar, so sound alone cannot say which string
 and fret you used. Guitar CV listens for the notes **and** watches your fretting hand, and puts
@@ -17,8 +17,9 @@ the two together. Everything runs on your Mac; no video or sound leaves it.
 
 ## Install
 
-You need a Mac (tested on Apple silicon), an iPhone or another camera, a guitar with 24 or fewer
-frets in standard tuning, and about 2 GB of space.
+You need a Mac (tested on Apple silicon), a guitar with 24 or fewer frets in standard tuning, and
+about 2 GB of space. The Mac's own camera and microphone are enough if the camera can film in 1080p;
+an iPhone is optional, but recommended.
 
 1. Install [Homebrew](https://brew.sh), then in Terminal:
 
@@ -41,9 +42,17 @@ and your own trained model are never touched.
 
 ## Record
 
-Press the red button, name the recording, pick the iPhone as camera and microphone, and press
-Start. The iPhone must be unlocked at first, near the Mac, and signed in to the same Apple Account.
-Prop it up in landscape with the whole neck and the headstock in the picture.
+Press the red button, name the recording, pick a camera and a microphone, and press Start. The whole
+neck and the headstock have to be in the picture.
+
+- **With an iPhone (recommended):** it is easier to place where it sees the neck and hears the guitar
+  well, and it is what the app was developed and tested with. Prop it up in landscape. It must be
+  unlocked at first, near the Mac, and signed in to the same Apple Account.
+- **With only a Mac:** pick its built-in camera and microphone. Sit back far enough for the whole neck
+  to fit, in good light. This has been tested less, so expect more mistakes.
+
+Camera and microphone are chosen separately, so you can mix them. The camera must offer 1080p at 30
+frames per second, which some older Macs and webcams do not.
 
 **The first time**, the app has not seen your guitar yet. Press **Fix fret lines** and drag the
 four dots onto your frets. After that it finds the neck by itself.
@@ -66,7 +75,8 @@ shows what it would change, and you decide which tab to keep.
 
 The link at the bottom of the list. Changes here are what the model learns from.
 
-1. **Add videos.** Film with the iPhone in landscape, 4K 60 fps, HDR off, headstock in the picture.
+1. **Add videos.** Film in landscape with the headstock in the picture. On an iPhone, use 4K 60 fps
+   with HDR off.
    If the neck cannot be found, the app asks you to click four points on it.
 2. **Check the notes.** Say whether each one is correct, click where you really played it, add
    missing notes, or mark it as not a real note.
