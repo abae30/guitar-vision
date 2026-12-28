@@ -1,0 +1,47 @@
+{
+ "position_features": [
+  "hand",
+  "open",
+  "along",
+  "along2",
+  "across",
+  "across2",
+  "fret",
+  "string",
+  "timbre"
+ ],
+ "position": [
+  1.6930202202303521,
+  0.9122188780503222,
+  0.4077137345104844,
+  -0.6871600509263028,
+  -2.4138442192860516,
+  -0.4858044493032972,
+  1.4461930364723223,
+  -0.6238095180870123,
+  0.704623439817508
+ ],
+ "filter_features": [
+  "length",
+  "attack",
+  "held",
+  "velocity",
+  "loudness",
+  "gap",
+  "repeat",
+  "overtone"
+ ],
+ "filter": null,
+ "report": {
+  "checked": 1392,
+  "clips": 12,
+  "before": 1322,
+  "after": 1336,
+  "by_clip": true,
+  "false_notes": 58,
+  "false_caught": 16,
+  "real_lost": 21,
+  "use_position": true,
+  "use_filter": false
+ }
+}

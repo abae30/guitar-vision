@@ -1,0 +1,115 @@
+# Guitar CV
+
+Play your guitar in front of your iPhone, and the tab writes itself while you play.
+
+Any pitch can be played in several places on a guitar, so sound alone cannot say which string
+and fret you used. Guitar CV listens for the notes **and** watches your fretting hand, and puts
+the two together. Everything runs on your Mac; no video or sound leaves it.
+
+- **Live tab** with bends, slides, chord names, rhythm and a line that follows the music
+- **Metronome** with count-in, pause and resume
+- **Play it back:** hear the recording, or the tab itself
+- **Double-check:** a slower second look that shows what it would change
+- **Learns from you:** correct its mistakes in the workshop and train it on your own playing
+
+> **Early version.** It has been trained on one person playing one electric guitar. With another
+> guitar, player or room it will make more mistakes, until you correct a few clips and train it.
+
+## Install
+
+You need a Mac (tested on Apple silicon), an iPhone or another camera, a guitar with 24 or fewer
+frets in standard tuning, and about 2 GB of space.
+
+1. Install [Homebrew](https://brew.sh), then in Terminal:
+
+       brew install ffmpeg uv git
+
+2. Get the code. Put it where it can stay, because the app runs from this folder:
+
+       git clone https://github.com/abae30/guitar-cv.git
+       cd guitar-cv
+       uv run guitarcv install
+
+3. Double-click `Guitar CV.app` in that folder, or drag it to the Dock. macOS asks for the camera
+   and the microphone.
+
+Prefer a browser? `uv run guitarcv app` opens the same thing there. The first time you press the
+record button, about 200 MB of ready-made models are downloaded.
+
+**Update** with `git pull`, then run `uv run guitarcv install` again. Your recordings, corrections
+and your own trained model are never touched.
+
+## Record
+
+Press the red button, name the recording, pick the iPhone as camera and microphone, and press
+Start. The iPhone must be unlocked at first, near the Mac, and signed in to the same Apple Account.
+Prop it up in landscape with the whole neck and the headstock in the picture.
+
+**The first time**, the app has not seen your guitar yet. Press **Fix fret lines** and drag the
+four dots onto your frets. After that it finds the neck by itself.
+
+- The tab is written down the page as you play. Amber notes are a few seconds old at most
+  and may still change; white ones stay as they are.
+- **Fix fret lines** also works later, live (it pauses first) or on a saved recording, which is
+  then analysed again.
+- **Metronome** counts you in and plays a cowbell, and the tab is written in bars. The bell is
+  pitched above the highest fret so it is not taken for notes. Keep it quieter than the guitar.
+  With it off, notes are spaced by time, and bars are added at the end if a steady beat was found.
+- **Pause** leaves out what you play until you resume.
+- **Stop** saves the tab as it stands. Drag the divider beside the video to resize it.
+- A recording stops by itself after 15 minutes, or 15 seconds after its page is closed.
+
+Click a note in a saved tab to jump there. **Double-check** analyses a recording again in full. It
+shows what it would change, and you decide which tab to keep.
+
+## Workshop: teach it your playing
+
+The link at the bottom of the list. Changes here are what the model learns from.
+
+1. **Add videos.** Film with the iPhone in landscape, 4K 60 fps, HDR off, headstock in the picture.
+   If the neck cannot be found, the app asks you to click four points on it.
+2. **Check the notes.** Say whether each one is correct, click where you really played it, add
+   missing notes, or mark it as not a real note.
+3. **Train.** With at least 30 checked notes, "Train on my corrections" learns from all clips. The
+   result is tested on notes it did not learn from, and only used if it beats what it started from.
+   Notes you checked never change, and neither do the tabs of live recordings.
+
+Your trained model is used instead of the one that comes with the program. To go back to the latter,
+delete `trained/model.json`.
+
+## Limits
+
+- Rhythm is 4/4 on a sixteenth-note grid; triplets are not handled.
+- Slides and bends are detected for single notes, not inside chords. Hammer-ons and pull-offs are
+  not detected; mark them in the workshop.
+- Open strings are sometimes taken for the same pitch fretted elsewhere, mostly in fast playing.
+- Soft high strings of open chords can be missed. A chord name is only as good as the notes heard.
+- macOS only.
+
+## For developers
+
+    uv run pytest
+
+| Where | What |
+|---|---|
+| `src/guitarcv/live.py`, `transcriber.py` | playing live |
+| `polynet.py`, `audio.py` | hearing the notes |
+| `fretboard.py`, `hand.py`, `vision.py` | following the neck and the hand |
+| `fusion.py`, `model.py` | choosing string and fret; `model.json` holds what was learned |
+| `techniques.py`, `rhythm.py`, `chords.py`, `score.py` | bends and slides, beats, names, the page |
+| `web/` | the app's pages |
+
+What you make stays in folders git ignores: `recordings/`, `output/`, `sheets/` (live tabs), `labels/`
+(corrections), `trained/` and `removed/`. After training, `uv run guitarcv share-model` turns your model
+into the one the program comes with.
+
+Other commands: `transcribe NAME`, `eval NAME`, `train`, `record`, `check FILE`.
+
+## Credits
+
+Notes are heard by two networks after Kong et al., "High-resolution Piano Transcription with Pedals by
+Regressing Onsets and Offsets Times" (2020), fine-tuned on guitar by Riley, Edwards and Dixon
+([weights](https://huggingface.co/xavriley/midi-transcription-models)). Hands are followed with Google's
+[MediaPipe](https://ai.google.dev/edge/mediapipe).
+
+[MIT licence](LICENSE).

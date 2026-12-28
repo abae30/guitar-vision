@@ -1,0 +1,23 @@
+.score { --paper: #1c1c1e; --string: #545458; --number: #fff; --sign: #aeaeb2; --quiet: #8e8e93; --amber: #ff9f0a; background: var(--paper); }
+.score-row { line-height: 0; margin-bottom: 14px; }
+.score svg { display: block; }
+.score text { font: 400 12px Arial, Helvetica, sans-serif; text-anchor: middle; }
+.score .string, .score .bar { stroke: var(--string); stroke-width: 1; fill: none; shape-rendering: crispEdges; }
+.score .bar { stroke: #7c7c80; }
+.score .gap { fill: var(--paper); }
+.score .number { font-weight: 700; font-size: 14px; fill: var(--number); }
+.score .chord { font-weight: 600; font-size: 14px; text-anchor: start; fill: var(--amber); }
+.score .tuning, .score .count { fill: var(--quiet); font-size: 11px; }
+.score .count { text-anchor: start; font-size: 10px; }
+.score .amount { fill: var(--sign); font-size: 13px; }
+.score .bend, .score .arc, .score .slide, .score .rest-line { fill: none; stroke: var(--sign); stroke-width: 1.5; stroke-linecap: round; }
+.score .tip, .score .rest { fill: var(--sign); }
+.score .stem { stroke: var(--quiet); stroke-width: 1.2; }
+.score .beam { stroke: var(--quiet); stroke-width: 3.5; }
+.score .fresh { fill: var(--amber); }
+.score .added { fill: #30d158; }
+.score .moved { fill: #64d2ff; }
+.score .gone { fill: #ff6961; }
+.score .crossed { stroke: #ff6961; stroke-width: 1.5; }
+.score { position: relative; }
+.score-line { position: absolute; left: -1px; top: 0; width: 2px; border-radius: 1px; background: #ffd60a; box-shadow: 0 0 10px #ffd60a80; pointer-events: none; z-index: 1; }

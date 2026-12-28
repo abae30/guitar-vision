@@ -1,0 +1,66 @@
+import cv2
+import numpy as np
+import pytest
+
+from guitarcv import fretboard, vision
+from guitarcv.theory import Position
+
+# A board seen slightly tilted: (x_mm, y_mm) -> pixels.
+TRUE_H = np.array([[2.6, 0.1, 200.0], [0.25, 2.8, 300.0], [0.00005, 0.0, 1.0]])
+
+
+def marks(frets=(1, 12)):
+    result = []
+    for fret in frets:
+        for side, sign in (("low", -1), ("high", 1)):
+            x = fretboard.fret_x(fret)
+            px, py = fretboard.project(TRUE_H, [(x, sign * fretboard.board_width(x) / 2)])[0]
+            result.append({"fret": fret, "side": side, "x": px, "y": py})
+    return result
+
+
+def test_twelfth_fret_is_half_the_scale():
+    assert fretboard.fret_x(12) == pytest.approx(fretboard.SCALE_MM / 2)
+
+
+def test_fit_recovers_the_neck_from_four_marks():
+    found = fretboard.fit(marks())
+    points = [(fretboard.fret_x(n), 0) for n in range(25)]
+    assert np.allclose(fretboard.project(found, points), fretboard.project(TRUE_H, points), atol=0.5)
+
+
+def test_fit_needs_two_frets():
+    with pytest.raises(ValueError):
+        fretboard.fit(marks((5, 5)))
+
+
+def test_finger_position_picks_between_same_pitch_positions():
+    g3 = [Position(0, 15), Position(1, 10), Position(2, 5), Position(3, 0)]
+    for truth in g3[:3]:
+        finger = np.array([fretboard.press_point(truth.string, truth.fret)] * 4)
+        scores = [vision.score_fingers(finger, p) for p in g3]
+        assert g3[int(np.argmax(scores))] == truth
+    # Hand far from every fretted option: the open string wins.
+    away = np.array([fretboard.press_point(2, 20)] * 4)
+    assert int(np.argmax([vision.score_fingers(away, p) for p in g3])) == 3
+
+
+def test_picks_the_hand_nearest_the_nut():
+    def hand(fret):
+        point = fretboard.project(TRUE_H, [fretboard.press_point(2, fret)])[0]
+        return [tuple(point)] * 21
+
+    tips = vision.fretting_hand([hand(20), hand(5)], TRUE_H)
+    assert np.allclose(tips[0], fretboard.press_point(2, 5), atol=0.5)
+
+
+def test_tracker_follows_a_moving_neck():
+    rng = np.random.default_rng(0)
+    noise = cv2.GaussianBlur(rng.integers(0, 255, (900, 1600), dtype=np.uint8), (5, 5), 0)
+    tracker = fretboard.NeckTracker(noise, TRUE_H)
+    shift = np.float64([[1, 0, 18], [0, 1, -11], [0, 0, 1]])
+    moved = cv2.warpPerspective(noise, shift, (1600, 900))
+    found = tracker.update(moved)
+    point = [(fretboard.fret_x(7), 0)]
+    assert np.allclose(fretboard.project(found, point), fretboard.project(shift @ TRUE_H, point), atol=1.0)
+    assert tracker.lost == 0

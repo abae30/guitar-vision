@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Guitar CV workshop</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<p id="outdated" role="alert" hidden>The app was updated. To use the new version, press Ctrl+C in its terminal window and run: uv run guitarcv app</p>
+<aside>
+  <h1>Workshop</h1>
+  <a href="/">Back to Guitar CV</a>
+  <label id="drop" for="file"><strong>Add videos</strong><span>Drop them here, or click to choose</span></label>
+  <input id="file" type="file" accept=".mov,.mp4,.m4v,video/*" multiple>
+  <div id="uploads"></div>
+  <div id="clips"></div>
+  <section id="learn">
+    <h2>Teach it</h2>
+    <p id="learned"></p>
+    <button id="train" class="main">Train on my corrections</button>
+    <p id="training" role="status"></p>
+  </section>
+</aside>
+
+<main>
+  <section id="welcome"><h2 id="hello"></h2></section>
+
+  <section id="busy" hidden><h2 id="busy-title"></h2><p id="busy-text"></p><progress id="busy-bar" max="1"></progress>
+    <button id="busy-go" class="main" hidden>Process this clip</button></section>
+
+  <section id="editor" hidden>
+    <header>
+      <h2 id="title"></h2>
+      <button id="rename">Rename</button>
+      <form id="title-form" hidden><input id="new-name" aria-label="New name" maxlength="80" autocomplete="off">
+        <button class="main">Save name</button><button type="button" id="rename-cancel">Cancel</button></form>
+      <span id="count"></span>
+      <span id="saved" role="status"></span>
+      <button id="fix-neck" title="Use this if the green lines do not sit on your frets">Lines off the frets?</button>
+      <button id="remove-clip">Remove clip</button>
+    </header>
+
+    <div id="stage"><video id="video" playsinline preload="auto"></video><canvas id="paint"></canvas></div>
+
+    <div id="marking" hidden>
+      <p><strong id="mark-step"></strong></p>
+      <div class="row">
+        <label>First fret <input id="fret-a" type="number" min="0" max="23" value="1"></label>
+        <label>Second fret <input id="fret-b" type="number" min="1" max="24" value="12"></label>
+        <button id="mark-back">Undo last click</button>
+        <button id="mark-save" class="main" disabled>The lines fit, continue</button>
+        <button id="mark-cancel">Cancel</button>
+      </div>
+      <p class="hint">Pick a moment where those two frets are not covered by your hand. Drag a dot to adjust it.</p>
+      <input id="mark-time" type="range" min="0" step="0.05" value="0" aria-label="Moment in the video">
+    </div>
+
+    <div id="review">
+      <div class="row transport">
+        <button id="play" class="wide">Play</button>
+        <button id="prev">Previous note</button>
+        <button id="next">Next note</button>
+        <button id="replay">Hear this note</button>
+        <span id="speed" role="group" aria-label="Speed"><button data-rate="1">1x</button><button data-rate="0.5">½x</button><button data-rate="0.25">¼x</button></span>
+        <label><input id="sound" type="checkbox"> Play the tab too</label>
+        <label><input id="click" type="checkbox"> Click the beat</label>
+        <span class="gap"></span>
+        <button id="zoom-out" aria-label="Zoom out">&minus;</button><button id="zoom-in" aria-label="Zoom in">+</button>
+      </div>
+
+      <div id="names"></div>
+      <div id="tab" tabindex="-1"><canvas id="wave"></canvas><div id="strip"></div><div id="head"></div></div>
+
+      <div id="panel">
+        <p id="question"></p>
+        <div class="row">
+          <button id="right" class="yes">Correct</button>
+          <button id="false" class="no">Not a real note</button>
+          <button id="octave">Add octave above</button>
+          <button id="below">Add octave below</button>
+          <button id="add">Add note at red line</button>
+          <label>Played as <select id="how"></select></label>
+          <span class="gap"></span>
+          <button id="all">All correct up to red line</button>
+          <button id="undo">Undo</button>
+          <button id="redo">Redo</button>
+        </div>
+        <p class="hint">Wrong place? Click where you really played it. Outlined frets make the same pitch.</p>
+        <div id="board"></div>
+      </div>
+
+      <section id="sheet">
+        <h2>Tab with rhythm</h2>
+        <div class="row">
+          <label>Tempo <input id="tempo" type="number" min="20" max="320" step="1"></label>
+          <button id="half">Half</button><button id="double">Double</button>
+          <button id="bar-here">A bar starts at this note</button>
+          <button id="auto-rhythm">Work it out again</button>
+          <label title="Adds strings you did not play, so every strum of a known chord shows its usual shape"><input id="full-chords" type="checkbox"> Show full chord shapes</label>
+          <span class="gap"></span>
+          <a id="get-gp" download>Download for Guitar Pro</a><a id="get-text" download>Download as text</a>
+        </div>
+        <p class="hint" id="rhythm-note"></p>
+        <p class="hint">h hammer-on, p pull-off, / slide up, \ slide down, 7b9 bend fret 7 until it sounds like 9, 7b9r7 bend and come back.</p>
+        <pre id="tab-text" tabindex="0"></pre>
+      </section>
+
+      <details><summary>Keyboard shortcuts</summary>
+        <dl>
+          <dt>Space</dt><dd>play or pause</dd><dt>← →</dt><dd>previous or next note</dd>
+          <dt>Enter</dt><dd>correct, go to the next note</dd><dt>X or Delete</dt><dd>not a real note</dd>
+          <dt>↑ ↓</dt><dd>same pitch on another string</dd><dt>0 to 24</dt><dd>type the fret on this string</dd>
+          <dt>O, Shift+O</dt><dd>add the octave above or below</dd><dt>A</dt><dd>add a note at the red line</dd>
+          <dt>H, P, L</dt><dd>mark as hammer-on, pull-off or slide</dd><dt>B, Shift+B</dt><dd>mark as a 2-fret bend, or bend and back</dd>
+          <dt>R</dt><dd>hear this note again</dd><dt>S</dt><dd>change speed</dd><dt>Z, Shift+Z</dt><dd>undo, redo</dd>
+        </dl>
+      </details>
+    </div>
+  </section>
+</main>
+<script src="/board.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

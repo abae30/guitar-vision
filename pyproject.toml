@@ -1,0 +1,37 @@
+[project]
+name = "guitarcv"
+version = "0.1.0"
+description = "Watches and hears you play guitar, and writes the tab"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
+authors = [
+    { name = "abae30" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "librosa>=0.11.0",
+    "mediapipe>=1.5.0",
+    "numpy>=2.4.6",
+    "opencv-python>=5.1.0.95",
+    "pyguitarpro>=0.11",
+    "pywebview>=6.2.1",
+    "scipy>=1.17.1",
+    "sounddevice>=0.5.6",
+    "soundfile>=0.14.0",
+    "soxr>=1.2.0",
+    "torch>=2.16.0",
+    "torchaudio>=2.11.1",
+]
+
+[project.scripts]
+guitarcv = "guitarcv:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

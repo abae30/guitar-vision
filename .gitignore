@@ -1,0 +1,17 @@
+# Personal: videos, tabs, corrections and what was learned from them
+/recordings/
+/output/
+/removed/
+/sheets/
+/labels/
+/trained/
+
+# Made or downloaded here
+/models/
+/Guitar CV.app/
+.venv/
+.cache/
+.pytest_cache/
+__pycache__/
+*.egg-info/
+.DS_Store
