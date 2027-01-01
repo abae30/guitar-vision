@@ -32,7 +32,8 @@ def _strike(group: list[Timed], step: int = 0, length: int = 1) -> Strike:
     played = sorted((n for _, _, n in group), key=lambda n: n.get("mark") != "gone")
     return Strike(step, length, {n["string"]: n["fret"] for n in played},
                   {n["string"]: n["how"] for n in played if n.get("how")}, group[0][0],
-                  {n["string"]: n["mark"] for n in played if n.get("mark")})
+                  {n["string"]: n["mark"] for n in played if n.get("mark")},
+                  {n["string"]: n["time"] for n in played if "time" in n})
 
 
 def _strikes(groups: list[list[Timed]], steps: list[int], step: float) -> list[Strike]:
@@ -104,6 +105,8 @@ def _columns(strikes: list[Strike]) -> list[dict]:
             note = {"string": string, "fret": fret}
             if string in s.marks:
                 note["mark"] = s.marks[string]
+            if string in s.ids:
+                note["id"] = s.ids[string]
             how = s.how.get(string, "")
             if how:
                 note["how"] = how

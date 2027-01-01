@@ -9,6 +9,10 @@ const saved = new Score($("tab")), live = new Score(el("div"), {live: true});
 $("tab").after(live.host);
 const picture = $("picture"), paper = $("paper"), video = $("video");
 
+// The workshop shows this page on top of itself to record. It only records then, and says how it went.
+const embedded = parent !== window && new URLSearchParams(location.search).has("record");
+document.body.classList.toggle("embedded", embedded);
+const report = clip => parent.postMessage({recorded: clip}, location.origin);  // null: nothing was recorded
 let known = {recordings: []}, build = null, open = null, shown = null, peeking = false, running = false;
 
 async function api(path, body) {
@@ -30,7 +34,7 @@ addEventListener("pointerdown", e => { for (const menu of document.querySelector
 
 // ---------- recordings
 async function refresh() {
-  try { known = await api("recordings"); } catch { return say("Guitar CV has stopped. Open it again.", true); }
+  try { known = await api("recordings"); } catch { return say("Guitar Vision Pro has stopped. Open it again.", true); }
   build ??= known.build;
   if (known.build !== build && !running) return location.reload();
   $("outdated").hidden = !known.outdated;
@@ -91,7 +95,7 @@ function route() {
   open = decodeURIComponent(location.hash.slice(1)) || null; shown = null; peeking = false;
   stopFixing(); hush(); video.pause(); video.removeAttribute("src"); delete video.dataset.name; video.load();
   $("home").hidden = Boolean(open); $("desk").hidden = !open;
-  if (!open) { document.title = "Guitar CV"; listed = ""; drawList(); return refresh(); }
+  if (!open) { document.title = "Guitar Vision Pro"; listed = ""; drawList(); return refresh(); }
   layout(false); say(""); saved.set({columns: []}); saved.cursor(undefined); following = true; paper.scrollTop = 0; $("empty").hidden = true;
   load();
 }
@@ -301,11 +305,11 @@ async function setup(problem) {
 $("record").onclick = () => setup();
 $("start").addEventListener("click", () => sound.wake());
 $("setup").onclose = async () => {
-  if ($("setup").returnValue !== "start") return;
+  if ($("setup").returnValue !== "start") { if (embedded) report(null); return; }
   const name = $("take-name").value.trim(), camera = $("camera").value, microphone = $("microphone").value, tempo = $("with-tempo").checked ? pace() : null;
   localStorage.setItem("live-camera", camera); localStorage.setItem("live-microphone", microphone);
   localStorage.setItem("beat", tempo ? "tempo" : "free"); localStorage.setItem("pace", pace());
-  try { await api("live/start", {camera, microphone, tempo, name}); } catch (error) { return setup(error.message); }
+  try { await api("live/start", {camera, microphone, tempo, name, analyse: embedded}); } catch (error) { return setup(error.message); }
   play(tempo, name);
 };
 
@@ -322,6 +326,7 @@ async function play(tempo, name) {
   requestAnimationFrame(tick); const clicking = setInterval(clickAlong, 50);
   try { await watch(); } catch (error) { console.error(error); info = {state: "failed", error: "The connection to the app was lost."}; }
   running = false; clearInterval(clicking); sound.silence(); stopFixing();
+  if (embedded && info.state !== "failed") return report(info.state === "saved" ? info.clip : null);
   if (info.state === "saved") {
     if (decodeURIComponent(location.hash.slice(1)) === info.clip) route(); else go(info.clip);
     return;
@@ -395,7 +400,7 @@ function status() {
   $("fix").classList.toggle("main", first && info.state === "finding");
   if (fix) return;
   const lost = info.state === "playing" && !info.neck && info.width;
-  say(info.error || (info.paused && !info.resuming ? "Paused. Nothing you play now is kept" : lost ? "Lost the neck. Hold it still for a moment..." : STATES[info.state] || ""), Boolean(info.error));
+  say(info.error || (info.state === "playing" && info.paused && !info.resuming ? "Paused. Nothing you play now is kept" : lost ? "Lost the neck. Hold it still for a moment..." : STATES[info.state] || ""), Boolean(info.error));
   $("side-text").textContent = info.state === "finding" && first ? "The app has not seen your guitar yet. Hold it as you will play, with the whole neck and the headstock in the picture, and press \u201cFix fret lines\u201d. It remembers it from then on."
     : info.state === "finding" ? "Show the whole neck and the headstock. If this takes long, press \u201cFix fret lines\u201d."
     : info.state === "playing" && quiet && !info.paused ? "I can hardly hear anything. Turn the amp up, or start again with another microphone." : "";
@@ -570,4 +575,5 @@ picture.onpointerup = picture.onpointercancel = () => { if (fix) { fix.held = nu
 new ResizeObserver(() => { if (fix) requestAnimationFrame(drawFix); }).observe(picture);
 addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
 route();
+if (embedded) refresh().then(() => setup());
 }

@@ -24,6 +24,7 @@ function wide(text, font) {
   if (!widths.has(key)) { pen.font = font; widths.set(key, pen.measureText(text).width); }
   return widths.get(key);
 }
+const label = n => (n.how === "n" ? "\u25c7" : "") + n.fret;  // a harmonic has a diamond, as in printed tab
 const r = v => Math.round(v * 10) / 10;
 const line = (x1, y1, x2, y2, kind) => `<path class="${kind}" d="M${r(x1)} ${r(y1)}L${r(x2)} ${r(y2)}"/>`;
 const words = (x, y, text, kind, more = "") => `<text class="${kind}" x="${r(x)}" y="${r(y)}"${more}>${text}</text>`;
@@ -31,7 +32,7 @@ const words = (x, y, text, kind, more = "") => `<text class="${kind}" x="${r(x)}
 /** One column or rest with the room it needs. */
 function cell(c, width) {
   const notes = c.notes || [], shown = c.tied ? [] : notes;
-  const size = Math.max(0, ...shown.map(n => wide(String(n.fret), NUMBER)));
+  const size = Math.max(0, ...shown.map(n => wide(label(n), NUMBER)));
   const runUp = shown.some(n => n.how === "s" && n.from === undefined) ? 15 : 0;
   const bend = Math.max(0, ...shown.map(n => n.how?.[0] === "b" ? 34 : n.how?.[0] === "r" ? 62 : 0));
   const lead = 5 + runUp + (size || 10) / 2;
@@ -281,6 +282,18 @@ class Score {
     return marks.sort((a, b) => Math.abs(a.x - left) - Math.abs(b.x - left))[0]?.time;
   }
 
+  /** The note written nearest to a point of the page: {id, string, fret, ...}. */
+  noteAt(x, y) {
+    const number = this.rows.findIndex(({e}) => { const box = e.getBoundingClientRect(); return y >= box.top && y <= box.bottom; });
+    if (number < 0) return undefined;
+    const row = this.drawn[number], left = x - this.host.getBoundingClientRect().left, down = y - this.rows[number].e.getBoundingClientRect().top;
+    const near = row.cells.filter(c => !c.c.tied && !c.c.rest).flatMap(c => c.notes.map(n => ({n, d: Math.hypot(c.x - left, row.top + (5 - n.string) * GAP - down)})));
+    const best = near.sort((a, b) => a.d - b.d)[0];
+    return best && best.d < 24 ? best.n : undefined;
+  }
+  /** The row of the page that has a note this test accepts. */
+  rowOf(test) { const row = this.drawn?.find(row => row.cells.some(c => !c.c.tied && c.notes.some(test))); return row && this.rows[row.number].e; }
+
   row(row, inBars) {
     const {cells, end, number, after} = row;
     const has = test => this.live || cells.some(c => !c.c.tied && test(c));
@@ -301,13 +314,13 @@ class Score {
       for (const n of c.notes) {
         const at = y(n.string), start = n.start, here = start?.row.number === number, left = here ? start.x : LEFT - 4;
         if (c.c.tied) { signs.push(`<path class="arc" d="M${r(left + (here ? 9 : 0))} ${at + 5}Q${r((left + c.x) / 2)} ${at + 13} ${r(c.x)} ${at + 5}"/>`); continue; }
-        const text = String(n.fret), size = wide(text, NUMBER), edge = c.x - size / 2 - 3;
+        const text = label(n), size = wide(text, NUMBER), edge = c.x - size / 2 - 3;
         if (n.from !== undefined && start) {
           if (n.how === "s") { const d = n.fret > n.from ? 3 : -3; signs.push(line(left + (here ? start.size / 2 + 3 : 0), at + (here ? d : 0), edge, at - d, "slide")); }
           else signs.push(`<path class="arc" d="M${r(left)} ${at - 8}Q${r((left + c.x) / 2)} ${at - 17} ${r(c.x)} ${at - 8}"/>`);
         } else if (n.how === "s") signs.push(line(edge - (c.space < 34 ? 5 : 12), at + 5, edge, at - 5, "slide"));
         if (/^[br]/.test(n.how || "")) signs.push(bendSign(n, c.x, at, size, top, c.room));
-        lines.push(`<rect class="gap" x="${r(c.x - size / 2 - 3)}" y="${at - 7}" width="${r(size + 6)}" height="14"/>`);
+        lines.push(`<rect class="gap${n.mark?.includes("picked") ? " picked" : ""}" x="${r(c.x - size / 2 - 3)}" y="${at - 7}" width="${r(size + 6)}" height="14"/>`);
         numbers.push(words(c.x, at + 5, text, "number" + (n.mark ? " " + n.mark : kind)));
         if (n.mark === "gone") numbers.push(line(c.x - size / 2 - 3, at + 4, c.x + size / 2 + 3, at - 4, "crossed"));
       }

@@ -116,6 +116,12 @@ class Transcriber:
         lead = 0 if first == 0 else 20  # its first tenth of a second lacks context
         self.pitch.write(first + lead, line[lead:len(line) - int(PITCH_EDGE / audio.PITCH_STEP)])
 
+    def _ring(self, rows: np.ndarray) -> np.ndarray:
+        if not len(rows):
+            return np.zeros(0)
+        first = max(int((rows[0, 0] - 0.1) * SAMPLE_RATE), 0)
+        return audio.ring(self.samples[first:], rows, first / SAMPLE_RATE)
+
     # --- notes
     def notes(self) -> list[dict]:
         """Every note so far. Those before `self.settled` never change again."""
@@ -128,13 +134,14 @@ class Transcriber:
         rows = rows[rows[:, 0] > 0.1] if first else rows  # what began before the cut looks like a start
         rows[:, 0] += first * FRAME
         rows[rows[:, 0] + rows[:, 1] > (edge - 4) * FRAME, 1] += RINGING
-        sound = {"notes": rows, "pick": self.pick[:], "loudness": self.loudness[:], "brightness": self.brightness[:]}
+        sound = {"notes": rows, "pick": self.pick[:], "loudness": self.loudness[:], "brightness": self.brightness[:],
+                 "ring": self._ring(rows)}
         pitch, frames = self.pitch[:], self.frames
         found = audio.find_notes(sound, live=True)
         if len(pitch):
-            found = techniques.bends(found, pitch, frames, audio.faint_notes(sound))
+            found = techniques.bends(found, pitch, frames, audio.faint_notes(sound), sound["pick"])
         placed, choices = model.transcribe(found, sound, frames, self.model)
-        hows = techniques.marks(placed, choices, pitch, frames)
+        hows = techniques.marks(placed, choices, pitch, frames, sound, self.model.technique)
         recent = [
             {"time": round(n.onset, 3), "duration": round(n.duration, 2), "midi": n.midi, "string": c.position.string,
              "fret": c.position.fret, "how": how, "confidence": round(c.confidence, 2)}

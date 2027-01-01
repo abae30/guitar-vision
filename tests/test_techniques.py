@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from guitarcv import audio, fretboard, render, techniques
+from guitarcv import audio, fretboard, render, tabfile, techniques
 from guitarcv.audio import Note
 from guitarcv.library import merge
 from guitarcv.theory import Position
@@ -118,3 +118,21 @@ def test_faint_note_counts_only_if_it_is_bent():
 
 def test_dying_note_that_drifts_sharp_is_not_bent():
     assert techniques.bends([Note(0.1, 1.8, 62)], line((0, 62), (0.8, 62), (1.7, 63), (2, 63)), STILL)[0].bend == ""
+
+
+def test_a_string_picked_again_is_not_a_bend_coming_down():
+    pitch = line((0, 62), (0.5, 62), (0.65, 64), (1.0, 64), (1.1, 62), (2, 62))
+    notes, pick = [Note(0.3, 0.3, 62), Note(1.1, 0.5, 62)], np.zeros(200)
+    assert [n.bend for n in techniques.bends(notes, pitch, STILL, pick=pick)] == ["r2"]
+    pick[107] = 9
+    assert [(n.onset, n.bend) for n in techniques.bends(notes, pitch, STILL, pick=pick)] == [(0.3, "b2"), (1.1, "")]
+
+
+def test_harmonics_are_written_and_read_back(tmp_path):
+    strikes = [render.Strike(4 * i, 4, {i: 12}, {i: "n"} if i < 2 else {}) for i in range(4)]
+    text = render.ascii_tab(strikes)
+    assert text.count("<12>") == 2
+    assert [n["how"] for n in tabfile.read(text.encode(), "x.txt")[0].notes] == ["n", "n", "", ""]
+    render.write_guitar_pro(tmp_path / "x.gp5", strikes, 100, "x")
+    assert [n["how"] for n in tabfile.read((tmp_path / "x.gp5").read_bytes(), "x.gp5")[0].notes] == ["n", "n", "", ""]
+    assert techniques.kind("n") == 0  # learned from like any picked note

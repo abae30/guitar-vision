@@ -12,7 +12,7 @@ from guitarcv.hand import HandTracker
 from guitarcv.media import PROXY_FPS
 from guitarcv.theory import Position
 
-VERSION = 2  # of the saved analysis
+VERSION = 3  # of the saved analysis
 FINGERTIPS = (8, 12, 16, 20)  # index, middle, ring, pinky
 OPEN_SCORE = -1.5  # an open string beats a finger more than ~1.7 sigma away
 FLOOR = -6.0  # one bad frame or finger should not rule a note out completely

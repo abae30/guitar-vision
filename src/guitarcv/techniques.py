@@ -2,22 +2,27 @@
 
 A technique is written as a short code: "s" slide, "h" hammer-on and "p" pull-off from
 the note before on that string, "b2" a bend up two semitones, "r2" one that comes back
-down, and "" for a plain note.
+down, "n" a natural harmonic, and "" for a plain note. Harmonics are only ever marked by a
+person or a tab: they sound the note of the fret they are touched at, so nothing gives them away.
 
 Both make the pitch glide. In a slide the hand travels along the neck by as many
-frets as the pitch changes; in a bend it stays where it is. Hammer-ons and pull-offs
-are not detected, only marked by hand: they sound too much like softly picked notes.
+frets as the pitch changes; in a bend it stays where it is, and the fingertips push
+across it. Those rules are all there is at first. Hammer-ons and pull-offs sound much like
+softly picked notes, so they are only told apart by what was learned from marked notes, see
+`learned` and model.py.
 """
 
 from dataclasses import replace
 
 import numpy as np
 
-from guitarcv.audio import PITCH_STEP as STEP, Note
+from guitarcv.audio import FRAME, PITCH_STEP as STEP, Note
 from guitarcv.fretboard import fret_x
 from guitarcv.theory import MAX_FRET
 
-CODES = {"", "s", "h", "p", "b1", "b2", "b3", "r1", "r2", "r3"}
+CODES = {"", "s", "h", "p", "b1", "b2", "b3", "r1", "r2", "r3", "n"}
+HARMONICS = {12, 19, 24}  # frets where a harmonic is the same pitch as the fretted note
+PICKED = 4.0  # how strong the click of a pick is at least
 LOWEST_BEND = 50  # the D string open; lower strings are hardly ever bent, and trace less clearly
 WIDEST_BEND = 3.4  # semitones
 SLOWEST = int(0.15 / STEP)  # longest a bend takes to get clearly off its own note
@@ -56,7 +61,7 @@ def _alone(notes: list[Note], i: int) -> bool:
     return not any(j != i and abs(n.onset - notes[i].onset) < 0.03 for j, n in enumerate(notes))
 
 
-def bends(notes: list[Note], pitch: np.ndarray, frames, faint: list[Note] = ()) -> list[Note]:
+def bends(notes: list[Note], pitch: np.ndarray, frames, faint: list[Note] = (), pick: np.ndarray | None = None) -> list[Note]:
     """Find bent notes, joining the pieces they were heard as, and notes only slid to.
 
     A pitch that glides from one fretted note to another could be anything. What gives a
@@ -65,6 +70,8 @@ def bends(notes: list[Note], pitch: np.ndarray, frames, faint: list[Note] = ()) 
 
     A string bent right after it is picked is heard only faintly, so `faint` notes are
     let in where nothing else starts and the pitch line shows a bend from them.
+
+    With `pick`, a note that was picked again is never taken for a bend coming back down.
     """
     settled = pitch[~np.isnan(pitch)]
     off = float(np.median((settled + 0.5) % 1 - 0.5)) if len(settled) else 0.0
@@ -73,6 +80,11 @@ def bends(notes: list[Note], pitch: np.ndarray, frames, faint: list[Note] = ()) 
         up = _above(pitch, n.onset, n.onset + 0.8, n.midi) if n.midi >= LOWEST_BEND else None
         if up and _still(frames, up[3]) and not any(m.onset < up[1] and m.onset + m.duration > n.onset - 0.05 for m in notes):
             notes = sorted([*notes, replace(n, duration=max(n.duration, up[1] - n.onset))], key=lambda m: m.onset)
+
+    def again(n: Note) -> bool:
+        at = int(n.onset / FRAME)
+        return pick is not None and pick[max(at - 8, 0):at + 5].max(initial=0) >= PICKED
+
     result, i = [], 0
     while i < len(notes):
         first = notes[i]
@@ -85,7 +97,7 @@ def bends(notes: list[Note], pitch: np.ndarray, frames, faint: list[Note] = ()) 
                 and all(_still(frames, after.onset - ago) for ago in (0, 0.05, 0.1)) else None
             if top:
                 back = notes[i + 2] if i + 2 < len(notes) else None
-                back = back if back and back.midi == first.midi and back.onset - top.onset - top.duration < 0.12 \
+                back = back if back and back.midi == first.midi and back.onset - top.onset - top.duration < 0.12 and not again(back) \
                     and _alone(notes, i + 2) and _glides_up(back, top, pitch, back.onset) else None
                 last = back or top
                 result.append(replace(first, duration=last.onset + last.duration - first.onset,
@@ -96,7 +108,7 @@ def bends(notes: list[Note], pitch: np.ndarray, frames, faint: list[Note] = ()) 
             # A higher note struck just as the pitch gets there is that note, not a bend.
             if up and _still(frames, up[3]) and not (after and after.midi > first.midi and after.onset - up[3] < 0.15):
                 # The same note heard again straight after is the string coming back down.
-                back = after and after.midi == first.midi and after.onset - up[1] < 0.12 and _alone(notes, i + 1)
+                back = after and after.midi == first.midi and after.onset - up[1] < 0.12 and _alone(notes, i + 1) and not again(after)
                 last = after if back else first
                 result.append(replace(first, duration=max(last.onset + last.duration, up[1]) - first.onset,
                                       bend=f"{'r' if back or up[2] else 'b'}{min(up[0], 3)}"))
@@ -184,8 +196,90 @@ def is_slide(before: tuple, after: tuple, pitch: np.ndarray, frames) -> bool:
     return glides and _fits(moved, frets)
 
 
-def marks(notes: list[Note], choices, pitch: np.ndarray, frames) -> list[str]:
-    """The technique of each placed note."""
+def rules(notes: list[Note], choices, pitch: np.ndarray, frames) -> list[str]:
+    """The technique of each placed note, as far as fixed rules can tell."""
     placed = [(n.onset, n.onset + n.duration, c.position.string, c.position.fret, n.midi) for n, c in zip(notes, choices)]
     return [n.bend or ("s" if i and _alone(notes, i) and _alone(notes, i - 1)
                        and is_slide(placed[i - 1], placed[i], pitch, frames) else "") for i, n in enumerate(notes)]
+
+
+# --- what can be learned
+KINDS = ("", "joined", "s", "bend")  # joined is a hammer-on or a pull-off, whichever way it goes
+FEATURES = ("one", "rule slide", "rule bend", "attack", "pick", "louder", "up", "step", "open", "gap",
+            "glide", "travel", "fits", "rise", "across")
+LINKED = 1.0  # seconds after which a note is not joined to the one before
+
+
+def kind(how: str) -> int:
+    return 1 if how in ("h", "p") else 2 if how == "s" else 3 if how and how != "n" else 0
+
+
+def _across(frames, start: float, end: float) -> float:
+    """Millimetres the fingertips push across the neck. The pinky is left out: it waves about."""
+    seen = [f.fingers[:3, 1].mean() for f in frames[max(int(start * 30), 0):int(end * 30) + 1] if f.fingers is not None]
+    return float(np.ptp(seen)) if len(seen) >= 3 else 0.0
+
+
+def features(notes: list[Note], choices, sound: dict, pitch: np.ndarray, frames) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """What there is to see and hear of each note's technique: (rows, which kinds are possible, what the rules say)."""
+    said = rules(notes, choices, pitch, frames)
+    rows, possible, last = np.zeros((len(notes), len(FEATURES))), np.zeros((len(notes), len(KINDS)), dtype=bool), {}
+    possible[:, 0] = True
+    pick, loud = sound["pick"], sound["loudness"]
+    for i, (n, c) in enumerate(zip(notes, choices)):
+        string, fret, at = c.position.string, c.position.fret, int(n.onset / FRAME)
+        before = last.get(string)
+        last[string] = (n, fret)
+        row = rows[i]
+        row[:3] = 1, said[i] == "s", said[i][:1] in ("b", "r") and said[i] != ""
+        possible[i, kind(said[i])] = True
+        if not _alone(notes, i):
+            continue
+        row[3] = n.attack
+        row[4] = np.clip(pick[max(at - 4, 0):at + 5].max(initial=0) / 5, 0, 3)
+        after, ahead = loud[at + 1:at + 8], loud[max(at - 6, 0):at]
+        row[5] = np.clip((after.max() - ahead.min()) / 10, -1, 2) if len(after) and len(ahead) else 0
+        if before and n.onset - before[0].onset <= LINKED and before[1] != fret:
+            step, moved = fret - before[1], np.nan_to_num(travel(frames, n.onset))
+            low, high = sorted((before[0].midi, n.midi))
+            row[6:13] = (step > 0, min(abs(step) / 5, 2), fret == 0 or before[1] == 0,
+                         np.log(max(n.onset - before[0].onset, 0.05)), 10 * _between(pitch, n.onset - 0.1, n.onset + 0.12, low, high),
+                         min(abs(moved) / 3, 2), _fits(moved, step))
+            possible[i, 1] = True
+            possible[i, 2] |= bool(fret and before[1])
+        if fret:
+            row[13] = _rise(pitch, n) / 2
+            row[14] = min(_across(frames, n.onset, min(n.onset + max(n.duration, 0.2), n.onset + 0.8)) / 10, 3)
+            possible[i, 3] |= row[13] >= 0.35
+    return rows, possible, said
+
+
+def _rise(pitch: np.ndarray, n: Note) -> float:
+    """Semitones a note goes up while it sounds, held for a moment."""
+    part = pitch[int((n.onset + 0.02) / STEP):int((n.onset + min(n.duration, 1.5)) / STEP)] - n.midi
+    part = part[(part > -0.6) & (part < WIDEST_BEND)]
+    return float(np.sort(part)[-10]) if len(part) >= 20 else 0.0
+
+
+def chances(rows: np.ndarray, possible: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """Log-score of every kind; impossible ones are out of the question."""
+    return np.where(possible, rows @ weights, -np.inf)
+
+
+def marks(notes: list[Note], choices, pitch: np.ndarray, frames, sound: dict | None = None, weights: np.ndarray | None = None) -> list[str]:
+    """The technique of each placed note: by the rules, or by what was learned if there is anything."""
+    if weights is None or sound is None or not notes:
+        return rules(notes, choices, pitch, frames)
+    rows, possible, said = features(notes, choices, sound, pitch, frames)
+    result, last = [], {}
+    for i, best in enumerate(chances(rows, possible, weights).argmax(axis=1)):
+        position, how = choices[i].position, ""
+        if best == 1:
+            how = "h" if position.fret > last[position.string] else "p"
+        elif best == 2:
+            how = "s"
+        elif best == 3:
+            how = said[i] if said[i][:1] in ("b", "r") and said[i] else f"b{min(max(round(2 * rows[i][13]), 1), 3)}"
+        last[position.string] = position.fret
+        result.append(how)
+    return result

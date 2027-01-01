@@ -22,10 +22,11 @@ class Strike:
     how: dict[int, str] = field(default_factory=dict)  # string -> technique, see techniques.py
     time: float = field(default=0.0, compare=False)  # seconds into the clip
     marks: dict[int, str] = field(default_factory=dict, compare=False)  # string -> what a second look changed
+    ids: dict[int, float] = field(default_factory=dict, compare=False)  # string -> time of the note as it is saved
 
 
 def _written(strikes: list[Strike]) -> list[dict[int, str]]:
-    """What to write on each string: 7, h9, p7, /9, \\7, 7b9, or 7b9r7 if it comes back down."""
+    """What to write on each string: 7, h9, p7, /9, \\7, 7b9, 7b9r7 if it comes back down, or <12> for a harmonic."""
     before, result = {}, []
     for s in strikes:
         row = {}
@@ -36,6 +37,8 @@ def _written(strikes: list[Strike]) -> list[dict[int, str]]:
                 text = how + text
             elif how == "s":
                 text = ("\\" if last is not None and last > fret else "/") + text
+            elif how == "n":
+                text = f"<{fret}>"
             elif how:
                 text += f"b{fret + int(how[1])}" + (f"r{fret}" if how[0] == "r" else "")
             row[string] = text
@@ -149,6 +152,8 @@ def write_guitar_pro(path: Path, strikes: list[Strike], tempo: float, title: str
                 latest[string].effect.slides = [guitarpro.SlideType.shiftSlideTo]
             elif how in ("h", "p") and string in latest:
                 latest[string].effect.hammer = True
+            elif how == "n":
+                note.effect.harmonic = guitarpro.NaturalHarmonic()
             elif how[:1] in ("b", "r") and how:
                 note.effect.bend = _bend(int(how[1]), how[0] == "r")
             beat.notes.append(note)

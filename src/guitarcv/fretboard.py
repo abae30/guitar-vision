@@ -121,19 +121,40 @@ class NeckTracker:
 
     Points are always matched against the reference, not the previous frame, so
     errors do not pile up. Points hidden by the hand are rejected as outliers.
+
+    A hand over part of the neck leaves nothing to follow there, and the lines would swing
+    about. So the four corners are fitted while leaning a little on where the last frame puts
+    them: too little to matter where there are points, enough to hold them still where not.
     """
+
+    CORNERS = np.array([(fret_x(fret), y) for fret in (0, 20) for y in (-22, 22)])
+    LEAN = 2.0  # pixels a corner may easily move against the rest of the neck from frame to frame
+    WITNESSES = 60  # points close together err together, so more than this many count no more
 
     def __init__(self, reference: np.ndarray, homography: np.ndarray):
         self.reference = reference  # grayscale
-        self.homography = homography
-        mask = np.zeros(reference.shape, np.uint8)
-        cv2.fillPoly(mask, [outline(homography, 0, LAST_FRET, margin=4).astype(np.int32)], 255)
-        self.points = cv2.goodFeaturesToTrack(reference, 600, 0.01, 7, mask=mask)
-        if self.points is None or len(self.points) < 20:
+        # The nut end is where the hand is, so take in the start of the headstock, and
+        # look for points in every stretch of that half, not just where they are clearest.
+        found = [self._points(outline(homography, -1.5, LAST_FRET, margin=4), 600, 7)]
+        edges = np.linspace(fret_x(-1.5), fret_x(12), 9)
+        for start, end in zip(edges, edges[1:]):
+            half = board_width(max(start, 0)) / 2 + 4
+            found.append(self._points(project(homography, [(start, -half), (end, -half), (end, half), (start, half)]), 50, 5))
+        points = np.unique(np.concatenate(found), axis=0)
+        if len(points) < 20:
             raise RuntimeError("too little detail on the neck to track; check the calibration")
+        self.points = points.reshape(-1, 1, 2)
+        self.on_board = project(np.linalg.inv(homography), points)
         self.guess = self.points.copy()
-        self.move = np.eye(3)
+        self.corners = project(homography, self.CORNERS)
+        self.homography = homography
         self.lost = 0
+
+    def _points(self, area: np.ndarray, most: int, apart: int) -> np.ndarray:
+        mask = np.zeros(self.reference.shape, np.uint8)
+        cv2.fillPoly(mask, [np.asarray(area).astype(np.int32)], 255)
+        points = cv2.goodFeaturesToTrack(self.reference, most, 0.01, apart, mask=mask)
+        return np.zeros((0, 2), np.float32) if points is None else points.reshape(-1, 2)
 
     def update(self, gray: np.ndarray) -> np.ndarray:
         options = dict(winSize=(31, 31), maxLevel=3, flags=cv2.OPTFLOW_USE_INITIAL_FLOW)
@@ -143,11 +164,29 @@ class NeckTracker:
         move = None
         if keep.sum() >= 20:
             move, inliers = cv2.findHomography(self.points[keep], ahead[keep], cv2.RANSAC, 3.0)
-            if move is not None and inliers.sum() < 20:
-                move = None
-        if move is None:
+        if move is None or inliers.sum() < 20:
             self.lost += 1
-        else:
-            self.move = move
-            self.guess = cv2.perspectiveTransform(self.points, move).astype(np.float32)
-        return self.move @ self.homography
+            return self.homography
+        sure = inliers.ravel() == 1
+        self._fit(self.on_board[keep][sure], ahead[keep][sure].reshape(-1, 2).astype(float))
+        self.guess = project(self.homography, self.on_board).astype(np.float32).reshape(-1, 1, 2)
+        return self.homography
+
+    def _fit(self, board: np.ndarray, seen: np.ndarray) -> None:
+        # Where the corners would be if the neck only moved, turned and came nearer.
+        before = project(self.homography, board)
+        shift, _ = cv2.estimateAffinePartial2D(before.astype(np.float32), seen.astype(np.float32), method=cv2.LMEDS)
+        expected = self.corners if shift is None else self.corners @ shift[:, :2].T + shift[:, 2]
+        corners, lean, count = expected, 1 / self.LEAN**2, min(1, self.WITNESSES / len(board))
+        for _ in range(4):
+            at = project(self._from(corners), board)
+            off = seen - at
+            trust = count / (1 + (off**2).sum(axis=1) / 4)
+            change = np.stack([(project(self._from(corners + step.reshape(4, 2)), board) - at) / 0.5 for step in 0.5 * np.eye(8)], axis=2)
+            curve = np.einsum("nij,n,nik->jk", change, trust, change) + lean * np.eye(8)
+            pull = np.einsum("nij,n,ni->j", change, trust, off) + lean * (expected - corners).ravel()
+            corners = corners + np.linalg.solve(curve, pull).reshape(4, 2)
+        self.corners, self.homography = corners, self._from(corners)
+
+    def _from(self, corners: np.ndarray) -> np.ndarray:
+        return cv2.getPerspectiveTransform(self.CORNERS.astype(np.float32), corners.astype(np.float32))

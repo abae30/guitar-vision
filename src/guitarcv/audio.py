@@ -26,6 +26,7 @@ PITCH_STEP = PITCH_HOP / SAMPLE_RATE  # 5 ms
 OVERTONES = (12, 19, 24)  # semitones above a string where it also sounds by itself
 WEAK = 0.4  # a real string rings more clearly than this in at least one strum of its chord
 SOFT = 0.35  # the same for how it usually starts, which says more when little sound has followed
+RING = (0.04, 0.2, 0.55)  # where after its start a note's overtones are measured: from, to at least, to at most, in seconds
 RANGE = (STANDARD_TUNING[0], STANDARD_TUNING[-1] + MAX_FRET)
 
 
@@ -102,6 +103,42 @@ def measure(samples: np.ndarray) -> dict[str, np.ndarray]:
     }
 
 
+def ring(samples: np.ndarray, rows: np.ndarray, start: float = 0.0) -> np.ndarray:
+    """How strongly the high overtones of each note in `rows` ring, about -2 to 2. 0 also means unknown.
+
+    A finger damps them, so an open string has far more than the same pitch fretted.
+    `start` is the time of the first sample. Only means something for a note that sounds alone.
+    """
+    clear = np.sort(rows[rows[:, 3] >= CLEAR, 0])
+    size = 16384
+    window = {}
+    result = np.zeros(len(rows))
+    for i, (onset, duration, midi) in enumerate(rows[:, :3]):
+        after = clear[clear > onset + 0.03]
+        length = min(after[0] - onset if len(after) else np.inf, duration)
+        first = int((onset - start + RING[0]) * SAMPLE_RATE)
+        last = int((onset - start + np.clip(length, *RING[1:])) * SAMPLE_RATE)
+        if first < 0 or last > len(samples):
+            continue  # not all of it has been heard yet
+        piece = samples[first:last]
+        if len(piece) not in window:
+            window[len(piece)] = np.hanning(len(piece))
+        level = 20 * np.log10(np.abs(np.fft.rfft(piece * window[len(piece)], size)) + 1e-9)
+
+        def strongest(frequency: float, cents: float) -> int | None:
+            a, b = (int(frequency * 2 ** (c / 1200) * size / SAMPLE_RATE) for c in (-cents, cents))
+            return a + int(level[a:b + 2].argmax()) if b + 2 < len(level) else None
+
+        root = strongest(440 * 2 ** ((midi - 69) / 12), 60)
+        if not root:
+            continue
+        found = [strongest(root * SAMPLE_RATE / size * k, 30) for k in range(1, 10)]
+        high = [level[k] for k in found[4:] if k]
+        if len(high) >= 3:
+            result[i] = np.clip((np.mean(high) - max(level[k] for k in found[:3]) + 27) / 10, -2, 2)
+    return result
+
+
 def contour(samples: np.ndarray) -> np.ndarray:
     """Pitch (MIDI, with fractions) every 5 ms, nan where unclear. One note at a time."""
     if len(samples) < SAMPLE_RATE // 4 or not np.any(samples):
@@ -115,13 +152,26 @@ def listen(video: Path) -> dict[str, np.ndarray]:
     """`measure` for a video file, saved so it only runs once."""
     # The pitch line is stored apart, so changing one does not mean waiting for both.
     pitch = cached(video, "pitch", "1", lambda: {"pitch": contour(load_audio(video))})
-    return {**cached(video, "sound", f"9|{polynet.WEIGHTS}|{FAINT}|{SOUNDING}|{RANGE}", lambda: measure(load_audio(video))), **pitch}
+    inputs = f"9|{polynet.WEIGHTS}|{FAINT}|{SOUNDING}|{RANGE}"
+    sound = cached(video, "sound", inputs, lambda: measure(load_audio(video)))
+    # So are the overtones, which came later.
+    rings = cached(video, "ring", f"1|{RING}|{CLEAR}|{inputs}", lambda: {"ring": ring(load_audio(video), sound["notes"])})
+    return {**sound, **rings, **pitch}
 
 
 def faint_notes(sound: dict[str, np.ndarray]) -> list[Note]:
     """Sounds too weak to count as notes on their own."""
     return [Note(max(float(n[0]), 0.0), float(n[1]), int(n[2]), *map(float, n[3:6]))
             for n in sound["notes"] if IN_STRUM <= n[3] < CLEAR]
+
+
+def overlooked(sound: dict[str, np.ndarray], found: list[Note]) -> list[Note]:
+    """Every sound that was not taken for a note, however faint."""
+    have = {}
+    for n in found:
+        have.setdefault(n.midi, []).append(n.onset)
+    return [Note(max(float(r[0]), 0.0), float(r[1]), int(r[2]), *map(float, r[3:6])) for r in sound["notes"]
+            if r[3] < CLEAR and not any(abs(r[0] - t) < 0.1 for t in have.get(int(r[2]), ()))]
 
 
 def find_notes(sound: dict[str, np.ndarray], live: bool = False) -> list[Note]:

@@ -1,8 +1,8 @@
-"""Guitar CV as a Mac app: a window of its own, and the icon that opens it.
+"""Guitar Vision Pro as a Mac app: a window of its own, and the icon that opens it.
 
-`build()` makes "Guitar CV.app" in the project folder. It is a small program that runs this
+`build()` makes "Guitar Vision Pro.app" in the project folder. It is a small program that runs this
 project's Python inside itself, so that macOS asks for the camera and microphone in the name
-of Guitar CV. Nothing is copied: the project folder has to stay where it is.
+of Guitar Vision Pro. Nothing is copied: the project folder has to stay where it is.
 """
 
 import os
@@ -17,8 +17,9 @@ import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "Guitar CV.app"
-LOG = Path.home() / "Library/Logs/Guitar CV.log"
+APP = ROOT / "Guitar Vision Pro.app"
+LOG = Path.home() / "Library/Logs/Guitar Vision Pro.log"
+SETTINGS = Path.home() / "Library/Application Support/Guitar CV"  # the app's first name; moving it would lose them
 PORT = 8790  # always the same, so that the window remembers its settings
 TOOLS = ("/opt/homebrew/bin", "/usr/local/bin")  # where ffmpeg is; apps are not told
 WAITING = """<body style="margin:0;height:100vh;display:grid;place-items:center;background:#11100f;color:#aca396;
@@ -44,7 +45,7 @@ def main() -> None:
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True
-    window = webview.create_window("Guitar CV", html=WAITING, width=1360, height=860, min_size=(760, 520), background_color="#11100F")
+    window = webview.create_window("Guitar Vision Pro", html=WAITING, width=1360, height=860, min_size=(760, 520), background_color="#11100F")
     running = []
 
     def start() -> None:
@@ -56,7 +57,7 @@ def main() -> None:
             window.load_url(f"http://127.0.0.1:{server.server_port}/")
         except Exception as error:
             traceback.print_exc()
-            window.load_html(WAITING.replace("Tuning up...", f"Guitar CV could not start: {error}"))
+            window.load_html(WAITING.replace("Tuning up...", f"Guitar Vision Pro could not start: {error}"))
 
     def finish() -> None:
         """A take that is still running when the app is closed is kept."""
@@ -66,7 +67,7 @@ def main() -> None:
                 take.finished.wait(120)
 
     window.events.closing += finish  # Command-Q ends the program without coming back here
-    webview.start(start, private_mode=False, storage_path=str(Path.home() / "Library/Application Support/Guitar CV"))
+    webview.start(start, private_mode=False, storage_path=str(SETTINGS))
     finish()
 
 
@@ -117,17 +118,17 @@ def build(app: Path = APP) -> Path:
         shutil.move(_icon(Path(made)), resources / "icon.icns")
         source = Path(made) / "launcher.c"
         source.write_text(LAUNCHER % {"python": str(python)})
-        subprocess.run(["clang", "-O2", str(source), "-o", str(programs / "Guitar CV"), f"-L{library}", "-lpython3.11",
+        subprocess.run(["clang", "-O2", str(source), "-o", str(programs / "Guitar Vision Pro"), f"-L{library}", "-lpython3.11",
                         f"-Wl,-rpath,{library}"], check=True)
-        why = "Guitar CV {} to write the tab."
+        why = "Guitar Vision Pro {} to write the tab."
         (new / "Contents/Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleName": "Guitar CV", "CFBundleDisplayName": "Guitar CV", "CFBundleIdentifier": "local.guitarcv.app",
-            "CFBundleExecutable": "Guitar CV", "CFBundleIconFile": "icon", "CFBundlePackageType": "APPL",
+            "CFBundleName": "Guitar Vision Pro", "CFBundleDisplayName": "Guitar Vision Pro", "CFBundleIdentifier": "local.guitarcv.app",
+            "CFBundleExecutable": "Guitar Vision Pro", "CFBundleIconFile": "icon", "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1", "LSMinimumSystemVersion": "13.0",
             "NSHighResolutionCapable": True, "NSCameraUseContinuityCameraDeviceType": True,
             "NSCameraUsageDescription": why.format("watches your fretting hand"),
             "NSMicrophoneUsageDescription": why.format("listens to your guitar"),
-            "NSDesktopFolderUsageDescription": "Your recordings are kept in the Guitar CV folder.",
+            "NSDesktopFolderUsageDescription": "Your recordings are kept in the Guitar Vision Pro folder.",
         }))
         subprocess.run(["codesign", "--force", "--sign", "-", str(new)], check=True, capture_output=True)
         if app.exists():

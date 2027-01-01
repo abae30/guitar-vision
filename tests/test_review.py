@@ -147,7 +147,7 @@ def test_video_can_be_seeked(server):
 
 def test_page_and_library_load(server):
     _, url = server
-    assert b"Guitar CV" in fetch(url + "/")[1]
+    assert b"Guitar Vision Pro" in fetch(url + "/")[1]
     assert json.loads(fetch(url + "/api/library")[1])["clips"][0]["name"] == "a"
 
 
@@ -322,13 +322,52 @@ def test_own_model_goes_before_the_shipped_one(tmp_path):
 
 def test_training_starts_from_the_shipped_model_unless_it_was_made_here(tmp_path):
     lib, shipped = Library(tmp_path), model.Model.load(model.SHIPPED)
-    assert np.array_equal(lib._start(), shipped.position)
+    assert np.array_equal(lib._start().position, shipped.position)
     shipped.save(lib.trained / "history" / "001.json")
     model.Model(model.HAND_SET * 2).save(lib.own_model)
-    assert np.array_equal(lib._start(), model.HAND_SET)
+    assert np.array_equal(lib._start().position, model.HAND_SET)
 
 
 def test_training_that_does_not_help_keeps_what_it_started_from():
     rng, start = np.random.default_rng(1), model.Model.load(model.SHIPPED).position
     trained = model.train([lesson(n, rng, False) for n in "abc"], start)
     assert trained.report["use_position"] or np.array_equal(trained.position, start)
+
+
+# --- telling an open string from the same note fretted
+
+def pluck(midi, falloff, seconds=1.0):
+    t = np.arange(int(16000 * seconds)) / 16000
+    f = 440 * 2 ** ((midi - 69) / 12)
+    return sum(10 ** (-falloff * (k - 1) / 20) * np.sin(2 * np.pi * f * k * t) for k in range(1, 10)) * 0.1
+
+
+def test_overtones_tell_an_open_string():
+    from guitarcv import audio
+    rows = np.array([[0.0, 1.0, 59, 0.9, 0.9, 0.5], [1.0, 1.0, 59, 0.9, 0.9, 0.5]])
+    samples = np.concatenate([pluck(59, 2), pluck(59, 7)])
+    bright, dull = audio.ring(samples, rows)
+    assert bright > 0.5 and dull < -0.5
+    # Live, only part of the sound is kept, and the newest note has hardly begun.
+    late = audio.ring(samples[14400:17600], rows[1:], 0.9)
+    assert late[0] == 0
+    assert np.isclose(audio.ring(samples[14400:], rows[1:], 0.9)[0], dull)
+
+    sound = {"brightness": np.full(300, 1000.0), "notes": rows, "ring": np.array([bright, dull])}
+    options, features = model.position_features(0.0, 59, sound, [], True)
+    assert [f[-1] != 0 for f in features] == [p.fret == 0 for p in options]
+    assert not model.position_features(0.0, 59, sound, [])[1][:, -1].any()  # among other notes it says nothing
+
+
+def test_alone_means_no_other_note_is_sounding():
+    assert model.alone([0.0, 1.0, 1.01, 3.0], [0.9, 2.0, 2.0, 4.0]) == [True, False, False, True]
+    assert model.alone([0.0, 0.5], [1.0, 1.5]) == [True, False]
+
+
+def test_model_from_before_a_new_input_still_works(tmp_path):
+    path = tmp_path / "model.json"
+    model.Model(np.arange(1.0, len(model.POSITION_FEATURES) + 1)).save(path)
+    data = json.loads(path.read_text())
+    data["position_features"], data["position"] = data["position_features"][:-1], data["position"][:-1]
+    path.write_text(json.dumps(data))
+    assert model.Model.load(path).position.tolist() == [*range(1, len(model.POSITION_FEATURES)), 0]

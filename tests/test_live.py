@@ -155,6 +155,33 @@ def test_a_take_is_shown_and_becomes_a_clip(studio):
     assert [p.suffix for p in library.recordings.iterdir()] == [".mov"]
 
 
+def test_a_take_from_the_workshop_is_analysed(tmp_path, film, monkeypatch):
+    monkeypatch.setattr(live, "devices", lambda: {"cameras": ["Cam"], "microphones": ["Mic"]})
+    monkeypatch.setattr(live, "ready_ears", FakeEars)
+    release, make = threading.Event(), live.Take._make_video
+    monkeypatch.setattr(live.Take, "_make_video", lambda self, cuts: (release.wait(20), make(self, cuts)))
+    server, added = app.make_server(Library(tmp_path), film=film), []
+    server.worker.add = added.append
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    root = f"http://127.0.0.1:{server.server_port}/api/"
+    clips = lambda: json.loads(urllib.request.urlopen(root + "library").read())["clips"]
+    try:
+        assert take(root + "live/", 2, True, analyse=True)[-1][0]["state"] == "saved"
+        # It is listed at once, though its video is still being made.
+        assert [(c["name"], c["ready"], c["job"]["stage"]) for c in clips()] == [("My take", False, "Finishing the video")] and not added
+        release.set()
+        until(lambda: added == ["My take"])
+        assert [c["job"] for c in clips()] == [None]
+        take(root + "live/", 1, True, name="Other")
+        until(lambda: server.takes[-1].finished.is_set())
+        time.sleep(0.2)
+        assert added == ["My take"]  # one from the main page is not
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+
+
 def test_a_take_can_be_thrown_away(studio):
     library, url = studio
     assert take(url, 2, False)[-1][0]["state"] == "dropped"

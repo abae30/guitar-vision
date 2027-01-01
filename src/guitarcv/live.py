@@ -43,6 +43,8 @@ from guitarcv.transcriber import FRESH, WIDE, Transcriber
 WIDTH, HEIGHT = 1280, 720
 LONGEST = 15 * 60  # seconds in one take
 EVERY = 0.1  # seconds between looks at the sound
+CERTAIN = 80  # details that agree when a neck is found beyond doubt
+LOOK_AGAIN, LOOKS = 3.0, 12  # seconds between looks for a better view of the neck, and how many
 LOST = 20  # pictures without the neck before it is searched for again
 UNWATCHED = 15  # seconds until a take stops by itself once the page is closed
 COUNT_IN = 4  # beats counted before a bar starts
@@ -152,6 +154,7 @@ class Take:
         self.viewers, self.left = 0, time.monotonic()  # who is watching, and since when nobody is
         self.reference: tuple[np.ndarray, np.ndarray] | None = None
         self.gone = 0  # pictures in a row without the neck
+        self.sure = 0.0  # how many details agreed when the neck was found
         self.frames: list[vision.Frame] = []
         self.sound: list[np.ndarray] = []
         self.sound_lock = threading.Lock()
@@ -235,7 +238,8 @@ class Take:
             raise ValueError("there is no picture to mark")
         self.reference = None  # what was found before was wrong or missing
         self.neck = self.calibration = None
-        self._found(*self.frozen, fretboard.fit(points))
+        self.sure = 0.0
+        self._found(*self.frozen, fretboard.fit(points), np.inf)
 
     def _advance(self, state: str) -> None:
         with self.changed:
@@ -492,10 +496,13 @@ class Take:
             self.tracker = None  # the finder takes over
         return homography if self.gone < 5 else None
 
-    def _found(self, index: int, gray: np.ndarray, homography: np.ndarray) -> None:
+    def _found(self, index: int, gray: np.ndarray, homography: np.ndarray, sure: float) -> None:
         tracker = fretboard.NeckTracker(gray, homography)
         with self.changed:
-            self.reference = self.reference or (gray, homography)
+            if sure < self.sure and self.tracker is not None:
+                return  # marked by hand in the meantime
+            if sure > self.sure:  # the best view so far is what the clip will be followed from
+                self.reference, self.sure, self.calibration = (gray, homography), sure, None
             self.neck = homography if self.neck is None else self.neck
             self.gone, self.tracker = 0, tracker
             if self.state in ("starting", "finding"):
@@ -525,22 +532,38 @@ class Take:
 
     def _finder(self) -> None:
         known, last = self._known(), -1
+        source, again, looks = None, 0.0, 0
         while picture := self._next_picture(last):
-            if self.tracker is not None:
+            better = self.tracker is not None
+            if better and (source is None or self.sure >= CERTAIN or looks >= LOOKS or time.monotonic() < again):
                 time.sleep(0.1)
                 continue
             last, image = picture
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            if better:
+                # The first view is often a poor one, with an arm still in front of the neck.
+                looks, again = looks + 1, time.monotonic() + LOOK_AGAIN
+                found = fretboard.transfer(*source, gray)
+                if found and found[1] > 1.2 * self.sure and not self.stopping:
+                    try:
+                        self._found(last, gray, found[0], found[1])
+                    except RuntimeError:
+                        pass
+                continue
             best = None
-            for source, homography in [self.reference] if self.reference else known:
-                found = fretboard.transfer(source, homography, gray)
+            for view in [self.reference] if self.reference else known:
+                found = fretboard.transfer(*view, gray)
                 if found and (best is None or found[1] > best[1]):
                     best = found
-                if self.stopping or self.tracker is not None or best and best[1] >= 80:
+                    if not self.reference:
+                        source = view
+                if self.stopping or self.tracker is not None or best and best[1] >= CERTAIN:
                     break
             if best and self.tracker is None:
                 try:
-                    self._found(last, gray, best[0])
+                    # Seen from the reference itself, many details agree without the reference being good.
+                    self._found(last, gray, best[0], 0 if self.reference else best[1])
+                    again = time.monotonic() + LOOK_AGAIN
                 except RuntimeError:
                     pass  # too blurred to follow; try the next picture
 

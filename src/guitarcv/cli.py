@@ -43,7 +43,7 @@ def main() -> None:
         app.add_argument("--port", type=int, default=8770)
         app.add_argument("--no-browser", action="store_true")
 
-    commands.add_parser("install", help="make Guitar CV.app, which opens the app in a window of its own")
+    commands.add_parser("install", help="make Guitar Vision Pro.app, which opens the app in a window of its own")
 
     tra = commands.add_parser("transcribe", help="turn a clip into tab without the app")
     tra.add_argument("name", help="clip name, e.g. long")

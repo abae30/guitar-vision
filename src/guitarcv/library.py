@@ -19,11 +19,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from guitarcv import audio, chords, fretboard, media, model, render, rhythm, score, techniques, theory, vision
+from guitarcv import align, audio, chords, fretboard, fusion, media, model, render, rhythm, score, tabfile, techniques, theory, vision
 from guitarcv.theory import Position
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$")
+WHY = {"unheard", "extra", "differs", "place"}  # what a tab left open, see align.py
 MATCH = 0.1  # seconds within which a correction and a detection are the same note
 
 
@@ -60,8 +61,9 @@ def match(corrections: list[dict], detections: list[dict]) -> dict[int, int]:
 
 
 def merge(predicted: list[dict], labels: dict) -> list[dict]:
-    """The person's notes, plus predictions they have not dealt with yet."""
-    done = labels["notes"] + labels["removed"]
+    """The person's notes, open questions, and predictions they have not dealt with yet."""
+    asked = labels.get("asked", [])
+    done = labels["notes"] + labels["removed"] + asked
     dealt_with = match(done, predicted)
     # Notes checked before techniques were known get the one now detected.
     how = {i: predicted[j].get("how", "") for j, i in dealt_with.items()}
@@ -71,7 +73,16 @@ def merge(predicted: list[dict], labels: dict) -> list[dict]:
         if j not in dealt_with and p["time"] >= labels["reviewed_until"]
     ]
     checked = [{"how": how.get(i, ""), **n, "checked": True} for i, n in enumerate(labels["notes"])]
-    return sorted(checked + fresh, key=lambda n: (n["time"], n["string"]))
+    return sorted(checked + fresh + [{**n, "checked": False} for n in asked], key=lambda n: (n["time"], n["string"]))
+
+
+def _place(value: dict) -> dict:
+    p, how = Position(int(value["string"]), int(value["fret"])), value.get("how") or ""
+    if not (0 <= p.string < 6 and 0 <= p.fret <= theory.MAX_FRET):
+        raise ValueError("a note has an impossible string, fret or time")
+    if how not in techniques.CODES or how == "n" and p.fret not in techniques.HARMONICS:
+        raise ValueError("unknown technique")
+    return {"string": p.string, "fret": p.fret, "how": how}
 
 
 def _origin(value) -> dict | None:
@@ -214,40 +225,52 @@ class Library:
     def read_labels(self, name: str) -> dict:
         path = self.label_path(name)
         if not path.exists():
-            return {"revision": 0, "reviewed_until": 0.0, "notes": [], "removed": []}
+            return {"revision": 0, "reviewed_until": 0.0, "notes": [], "removed": [], "asked": []}
         data = json.loads(path.read_text())
         if isinstance(data, list):  # written before the app existed
             data = {"notes": data, "reviewed_until": 0.0}
-        for n in data["notes"]:
+        data = {"revision": 0, "removed": [], "asked": [], **data}
+        for n in data["notes"] + data["asked"]:
             n["midi"] = Position(n["string"], n["fret"]).midi()
-        return {"revision": 0, "removed": [], **data}
+        return data
 
     def save_labels(self, name: str, data: dict) -> int:
-        """Store checked and deleted notes. Refuses a page that is out of date."""
+        """Store checked and deleted notes and open questions. Refuses a page that is out of date."""
         self.video(name)
-        notes = []
+        notes, asked = [], []
+        for n in data.get("asked", []):
+            if n.get("why") not in WHY or float(n["time"]) < 0:
+                raise ValueError("unknown question")
+            asked.append({"time": round(float(n["time"]), 3), **_place(n), "why": n["why"], "origin": _origin(n.get("origin")),
+                          **({"tab": _place(n["tab"])} if n.get("tab") else {})})
         for n in data["notes"]:
             p = Position(int(n["string"]), int(n["fret"]))
             if not (0 <= p.string < 6 and 0 <= p.fret <= theory.MAX_FRET and float(n["time"]) >= 0):
                 raise ValueError("a note has an impossible string, fret or time")
             note = {"time": round(float(n["time"]), 3), "string": p.string, "fret": p.fret}
             if n.get("how") is not None:
-                if n["how"] not in techniques.CODES:
+                if n["how"] not in techniques.CODES or n["how"] == "n" and p.fret not in techniques.HARMONICS:
                     raise ValueError("unknown technique")
                 note["how"] = n["how"]
             if n.get("origin"):
                 note["origin"] = _origin(n["origin"])
+            if n.get("by") == "tab":  # settled by a tab, not by looking
+                note["by"] = "tab"
             notes.append(note)
         removed = [_origin(r) for r in data["removed"]]
         with self.lock:
-            current = self.read_labels(name)["revision"]
+            before = self.read_labels(name)
+            current = before["revision"]
             if int(data["revision"]) != current:
                 raise RuntimeError("these notes were changed in another window")
             path = self.label_path(name)
             partial = path.with_suffix(".part")
+            # How far the person had got by themselves, in case what the tab filled in is taken out.
+            own = data.get("own_until", before.get("own_until")) if asked or any("by" in n for n in notes) else None
             partial.write_text(json.dumps({
                 "revision": current + 1, "reviewed_until": round(max(float(data["reviewed_until"]), 0.0), 3),
                 "notes": sorted(notes, key=lambda n: n["time"]), "removed": sorted(removed, key=lambda r: r["time"]),
+                "asked": sorted(asked, key=lambda n: n["time"]), **({} if own is None else {"own_until": own}),
             }, indent=1))
             partial.replace(path)
         return current + 1
@@ -260,6 +283,7 @@ class Library:
         labels = self.read_labels(name)
         return {
             "name": name, "revision": labels["revision"], "removed": labels["removed"],
+            "from_tab": sum(n.get("by") == "tab" for n in labels["notes"]) + len(labels["asked"]),
             "reviewed_until": labels["reviewed_until"],
             "notes": merge(self.read_prediction(name), labels),
         }
@@ -269,7 +293,7 @@ class Library:
         ready = self.ready(name)
         total = len(merge(self.read_prediction(name), labels)) if ready else 0
         return {"name": name, "ready": ready, "neck": self.neck(name).exists(), "proxy": self.proxy(name).exists(),
-                "notes": total, "checked": len(labels["notes"]), "removed": len(labels["removed"])}
+                "notes": total, "checked": len(labels["notes"]), "removed": len(labels["removed"]), "asked": len(labels["asked"])}
 
     # --- processing
     def find_neck(self, name: str) -> None:
@@ -321,14 +345,15 @@ class Library:
         if "pitch" not in sound:
             return notes
         frames, _ = vision.analyse(self.proxy(name), self.neck(name))
-        return techniques.bends(notes, sound["pitch"], frames, audio.faint_notes(sound))
+        return techniques.bends(notes, sound["pitch"], frames, audio.faint_notes(sound), sound["pick"])
 
     def write_tab(self, name: str):
         """Decode with the current model. Quick once the clip has been processed."""
         sound, frames, _ = self.evidence(name)
-        notes, choices = model.transcribe(self.heard(name), sound, frames, model.Model.load(self.model_path))
+        fitted = model.Model.load(self.model_path)
+        notes, choices = model.transcribe(self.heard(name), sound, frames, fitted)
         partial = self.prediction(name).with_suffix(".part")
-        render.write_json(partial, notes, choices, techniques.marks(notes, choices, sound["pitch"], frames))
+        render.write_json(partial, notes, choices, techniques.marks(notes, choices, sound["pitch"], frames, sound, fitted.technique))
         partial.replace(self.prediction(name))
         self.write_files(name)
         return notes, choices
@@ -382,6 +407,61 @@ class Library:
         render.write_guitar_pro(self.prediction(name).with_suffix(".gp5"), strikes, found.tempo, name)
         return strikes, found
 
+    # --- filling in corrections from a tab
+    def fill(self, name: str, data: bytes, filename: str = "", track: int | None = None) -> dict:
+        """Settle whatever a tab and the recording agree on, and note down the rest as questions.
+
+        What a person has checked or deleted stays as it is. Without `track`, the one that fits best is used.
+        """
+        tracks = tabfile.read(data, filename)
+        if track is not None and not 0 <= track < len(tracks):
+            raise ValueError("there is no such track in that tab")
+        sound, frames, _ = self.evidence(name)
+        heard = [n for n in self.heard(name) if theory.candidates(n.midi)]
+        found = {i: align.align(t.notes, heard, sound["notes"], sound["pitch"], frames)
+                 for i, t in enumerate(tracks) if track in (None, i)}
+        found = {i: r for i, r in found.items() if r}
+        if not found:
+            raise ValueError("that tab does not match what was played here")
+        best = max(found, key=lambda i: len(found[i].agreed) - len(found[i].questions) - len(found[i].extra))
+        result = found[best]
+
+        labels = self.read_labels(name)
+        # Only what a person did counts as theirs: an earlier tab is replaced.
+        own = [n for n in labels["notes"] if n.get("by") != "tab"]
+        guess = {j: p for p in self.read_prediction(name) for j, n in enumerate(result.extra)
+                 if p["midi"] == n.midi and abs(p["time"] - n.onset) <= MATCH}
+        extra = []
+        for j, n in enumerate(result.extra):
+            p = guess.get(j)
+            if p:  # what the program would not write anyway is no question
+                extra.append({"time": p["time"], "string": p["string"], "fret": p["fret"], "how": p.get("how", ""), "why": "extra",
+                              "origin": {"time": p["time"], "midi": p["midi"]}})
+
+        def free(n: dict) -> bool:
+            """Whether nobody has said anything about this note yet."""
+            midis = {Position(x["string"], x["fret"]).midi() for x in (n, n.get("tab")) if x}
+            return not any(abs(o["time"] - n["time"]) <= MATCH and (o["midi"] in midis or o["string"] == n["string"] and abs(o["time"] - n["time"]) < 0.05) for o in own) \
+                and not any(abs(o["time"] - n["time"]) <= MATCH and o["midi"] in midis for o in labels["removed"])
+
+        agreed = [{**n, "by": "tab"} for n in result.agreed if free(n)]
+        asked = [n for n in [*result.questions, *extra] if free(n)]
+        for n in agreed + asked:
+            n["midi"] = Position(n["string"], n["fret"]).midi()
+        until = labels.get("own_until", labels["reviewed_until"])
+        merged = {**labels, "notes": own + agreed, "asked": asked, "reviewed_until": until, "own_until": until}
+        first = next((n["time"] for n in merge(self.read_prediction(name), merged) if not n["checked"]), None)
+        merged["reviewed_until"] = len(sound["peaks"]) * audio.FRAME if first is None else max(first - 0.05, 0.0)
+        self.save_labels(name, merged)
+        return {"tracks": [t.name for t in tracks], "track": best, "agreed": len(agreed), "asked": len(asked), "warning": tracks[best].warning,
+                "start": round(result.start, 2), "end": round(result.end, 2)}
+
+    def unfill(self, name: str) -> None:
+        """Take out everything a tab put in, except what a person has dealt with since."""
+        labels = self.read_labels(name)
+        self.save_labels(name, {**labels, "notes": [n for n in labels["notes"] if n.get("by") != "tab"], "asked": [],
+                                "reviewed_until": labels.get("own_until", labels["reviewed_until"])})
+
     # --- learning
     def example(self, name: str) -> model.Example | None:
         labels = self.read_labels(name)
@@ -395,16 +475,32 @@ class Library:
         order = sorted(judged)
         rows = model.filter_features(found, sound)[order]
 
+        # Sounds that were passed over: a real note if a person added it there. This can only be
+        # told where everything has been checked.
+        faint, faint_rows = model.rescued(found, sound) if found else ([], np.zeros((0, len(model.FILTER_FEATURES))))
+        known = [i for i, n in enumerate(faint) if n.onset <= labels["reviewed_until"]]
+        added = match(kept, [{"time": n.onset, "midi": n.midi} for n in faint])
+
+        # How notes were played, where a person has said so.
+        placed = sorted((j, kept[i]) for j, i in judged.items() if i < len(kept) and found[j].midi == kept[i]["midi"])
+        moves, possible, _ = techniques.features(
+            [found[j] for j, _ in placed], [fusion.Choice(Position(n["string"], n["fret"]), 1.0) for _, n in placed], sound, sound["pitch"], frames)
+        kinds = [techniques.kind(n.get("how", "")) for _, n in placed]
+        told = [i for i, (_, n) in enumerate(placed) if "how" in n and possible[i, kinds[i]]]
+
         def end(note: dict) -> float:
             same = [f for f in found if f.midi == note["midi"] and abs(f.onset - note["time"]) <= MATCH]
             return max((f.onset + f.duration for f in same), default=note["time"])
 
+        times, ends = [n["time"] for n in notes], [end(n) for n in notes]
         return model.Example(
-            name, [n["time"] for n in notes],
-            [model.position_features(n["time"], n["midi"], sound, frames) for n in notes],
+            name, times,
+            [model.position_features(n["time"], n["midi"], sound, frames, by_itself) for n, by_itself in zip(notes, model.alone(times, ends))],
             [Position(n["string"], n["fret"]) if n["checked"] else None for n in notes],
             rows, np.array([found[j].onset for j in order]), np.array([int(judged[j] < len(kept)) for j in order]),
-            [end(n) for n in notes],
+            ends,
+            faint_rows[known], np.array([faint[i].onset for i in known]), np.array([int(i in added) for i in known], dtype=int),
+            moves[told], possible[told], np.array([found[placed[i][0]].onset for i in told]), np.array([kinds[i] for i in told], dtype=int),
         )
 
     @property
@@ -412,7 +508,7 @@ class Library:
         """The model trained here, or else the one that comes with the program."""
         return self.own_model if self.own_model.exists() else model.SHIPPED
 
-    def _start(self) -> np.ndarray:
+    def _start(self) -> model.Model:
         """What training starts from, and has to beat.
 
         That is the model that comes with the program, unless it was trained here: it has
@@ -421,8 +517,8 @@ class Library:
         shipped = model.Model.load(model.SHIPPED)
         here = [self.own_model, *(self.trained / "history").glob("*.json")]
         if any(p.exists() and np.array_equal(model.Model.load(p).position, shipped.position) for p in here):
-            return model.HAND_SET
-        return shipped.position
+            return model.Model()
+        return shipped
 
     def train(self, report=lambda stage, fraction: None) -> dict:
         ready = [n for n in self.names() if self.ready(n)]
@@ -431,7 +527,8 @@ class Library:
             report("Reading your corrections", i / max(len(ready), 1))
             examples.append(self.example(name))
         report("Learning", 0)
-        fitted = model.train([e for e in examples if e], self._start())
+        start = self._start()
+        fitted = model.train([e for e in examples if e], start.position, start.string_change)
         if self.own_model.exists():
             history = self.trained / "history"
             history.mkdir(exist_ok=True)

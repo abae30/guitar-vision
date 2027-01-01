@@ -17,7 +17,8 @@ let marking = null, build = null, beats = [];
 const midi = n => TUNING[n.string] + n.fret;
 const pitch = m => PITCHES[m % 12] + (Math.floor(m / 12) - 1);
 const places = m => TUNING.map((t, string) => ({string, fret: m - t})).filter(p => p.fret >= 0 && p.fret <= MAX_FRET);
-const rowY = string => 18 + (5 - string) * 25;  // high e on top, like printed tab
+const TOP = 42, HIGH = 184;  // room for bend arrows above the lines
+const rowY = string => TOP + (5 - string) * 25;  // high e on top, like printed tab
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -32,12 +33,13 @@ async function api(path, body) {
 function describe(c) {
   if (c.job?.error) return ["Failed: " + c.job.error, true];
   if (c.job) return [c.job.stage + (c.job.fraction ? ` ${Math.round(c.job.fraction * 100)}%` : ""), false];
+  if (c.ready && c.asked) return [`${c.asked} ${c.asked === 1 ? "question" : "questions"} from the tab`, false];
   if (c.ready) return [c.checked ? `${c.checked} of ${c.notes} notes checked` : `${c.notes} notes, none checked`, false];
   return c.proxy && !c.neck ? ["Show it where the neck is", true] : ["Not processed yet", false];
 }
 
 function drawLibrary() {
-  $("hello").textContent = library.clips.length ? "Pick a clip on the left, or add a video." : "Add your first video to start.";
+  $("hello").textContent = library.clips.length ? "Pick a clip on the left, record one, or add a video." : "Record something or add a video to start.";
   $("clips").replaceChildren(...library.clips.map(c => {
     const [text, bad] = describe(c);
     const button = el("button", {className: "clip" + (c.name === open ? " open" : "")},
@@ -59,18 +61,36 @@ function drawLibrary() {
       : r.false_notes ? " It cannot reliably skip false notes yet." : "";
   }
   $("learned").textContent = text;
+  $("skills").replaceChildren(...skills(r));
   $("training").textContent = job.error ? "Training stopped: " + job.error
     : busy ? job.stage + (job.fraction ? ` ${Math.round(job.fraction * 100)}%` : "...") : job.done ? "Training finished." : "";
 }
 
+/** What it knows about each technique, and what it still needs. */
+function skills(r) {
+  const t = r?.techniques;
+  if (!t) return [];
+  const line = (name, k) => {
+    const got = t.use ? k.learned : k.rules, wrong = t.use ? k.learned_wrong : k.rules_wrong;
+    return el("li", {}, el("b", {textContent: name}), !k.marked ? "none marked yet" : `finds ${got} of ${k.marked}` + (wrong ? `, ${wrong} wrong` : "")
+      + (k.clips < 3 ? `. Mark some in ${3 - k.clips} more ${k.clips === 2 ? "clip" : "clips"}` : ""));
+  };
+  return [line("Hammer-ons, pull-offs", t.joined), line("Slides", t.slides), line("Bends", t.bends),
+    el("li", {}, el("b", {textContent: "Missed notes"}), r.missed ? `${r.missed} were only faint` + (r.use_rescue ? `, finds ${r.missed_found}` : ", cannot find them reliably yet") : "none it could have heard")];
+}
+
 async function refresh() {
+  if (recording) return;  // it needs the computer to itself, and a reload would end it
   try { library = await api("library"); } catch { return setSaved("The app is not running. Start it again in the terminal.", true); }
   build ??= library.build;
   if (library.build !== build && !unsaved) return location.reload();  // the app was updated and restarted
   $("outdated").hidden = !library.outdated;
   drawLibrary();
   const now = library.clips.find(c => c.name === open);
-  if (open && !now) showOnly("welcome");
+  if (open && !now) {
+    showOnly("welcome");
+    if (open === recorded) $("hello").textContent = `The video of \u201c${open}\u201d could not be finished. Its tab is under Recordings.`;
+  }
   else if (now && !marking) {
     if (!now.ready || now.job) showBusy(now);
     else if (!clip) loadClip(open);
@@ -123,17 +143,35 @@ async function loadClip(name, keepPlace = false) {
   const sameVideo = video.dataset.clip === name;
   clip = data; notes = data.notes; removed = data.removed; revision = data.revision; seenVersion = data.version;
   picked = null; past = []; future = [];
-  showOnly("editor"); editor.classList.remove("marking"); $("marking").hidden = true; $("review").hidden = false;
+  showOnly("editor"); working(true); showFilled();
   $("title").textContent = name;
   if (!sameVideo) { video.src = "/api/video/" + encodeURIComponent(name); video.dataset.clip = name; }
   setSaved("");
   drawTab();
-  if (!keepPlace) pick(notes.find(n => !n.checked) || notes[0], false); else pick(nearest(at), false, false);
+  if (!keepPlace) pick(notes.find(n => n.why) || notes.find(n => !n.checked) || notes[0], false); else pick(nearest(at), false, false);
   track = null;
   loadRhythm();
   const frames = await api("frames/" + encodeURIComponent(name));
   if (ticket === loading) track = frames;
 }
+
+// ---------- recording, with the recorder of the main page on top of this one
+let recording = false, recorded = null;
+$("record").onclick = () => {
+  if (recording) return;
+  recording = true; snippet = null; video.pause();
+  $("recorder").replaceChildren(el("iframe", {src: "/?record", title: "Record", allow: "autoplay"}));
+  $("recorder").showModal();
+};
+$("recorder").oncancel = e => e.preventDefault();  // Escape must not end a recording
+addEventListener("message", async e => {
+  // Not compared with the frame's window: in the Mac app those are never equal.
+  if (!recording || e.origin !== location.origin || e.data?.recorded === undefined) return;
+  recording = false; recorded = e.data.recorded;
+  $("recorder").close(); $("recorder").replaceChildren(); document.activeElement?.blur();
+  await refresh();
+  if (recorded) openClip(recorded);
+});
 
 // ---------- uploads
 let uploading = Promise.resolve();
@@ -179,8 +217,9 @@ function reviewedUntil() {
 }
 function save() {
   const name = open;
-  const body = {reviewed_until: reviewedUntil(), removed: structuredClone(removed), notes: notes.filter(n => n.checked)
-    .map(({time, string, fret, origin, how}) => ({time, string, fret, origin, how: how || ""}))};
+  const body = {reviewed_until: reviewedUntil(), removed: structuredClone(removed),
+    notes: notes.filter(n => n.checked).map(({time, string, fret, origin, how, by}) => ({time, string, fret, origin, how: how || "", by})),
+    asked: notes.filter(n => !n.checked && n.why).map(({time, string, fret, origin, how, why, tab}) => ({time, string, fret, origin, how: how || "", why, tab}))};
   unsaved++; setSaved("Saving...");
   saving = saving.then(async () => {
     try {
@@ -209,20 +248,44 @@ function edit(action) {
   notes.sort((a, b) => a.time - b.time || a.string - b.string);
   drawTab(); showPicked(); save();
 }
+/** A person has decided about this note. */
+function decide(n, more = {}) { Object.assign(n, more, {checked: true}); delete n.why; delete n.tab; delete n.by; }
 function place(p) {
   if (!picked) return;
-  edit(() => { Object.assign(picked, {string: p.string, fret: p.fret, checked: true}); });
+  edit(() => decide(picked, {string: p.string, fret: p.fret, how: picked.how === "n" && !HARMONICS.includes(p.fret) ? "" : picked.how}));
   pluck(midi(picked));
 }
+/** The note a hammer-on, pull-off or slide starts from. */
+const from = n => notes.slice(0, notes.indexOf(n)).findLast(o => o.string === n.string && o.time < n.time && n.time - o.time <= 1.5);
 function setHow(how) {
-  if (picked && (picked.how || "") !== how) edit(() => { picked.how = how; picked.checked = true; });
+  if (!picked) return;
+  const start = from(picked);
+  if ((how === "h" || how === "p") && start && start.fret !== picked.fret) how = picked.fret > start.fret ? "h" : "p";
+  if ((picked.how || "") !== how || !picked.checked) edit(() => decide(picked, {how}));
 }
-const toggleHow = how => setHow(picked?.how === how ? "" : how);
+const toggleHow = how => setHow((picked?.how || "") === how ? "" : how);
+/** Other places in the clip with the same move, played differently according to the tab. */
+function alike(n) {
+  const start = n && from(n);
+  if (!start || !["", "h", "p", "s"].includes(n.how || "")) return [];
+  return notes.filter(o => { const b = o !== n && o.string === n.string && o.fret === n.fret && (o.how || "") !== (n.how || "") && from(o); return b && b.fret === start.fret && o.time - b.time < 0.6; });
+}
+$("alike").onclick = () => { const all = alike(picked), how = picked.how || ""; edit(() => { for (const n of all) { n.how = how; if (n.checked) delete n.by; } }); };
+/** What to look at next: questions a tab left first. */
+function following(at) {
+  const later = notes.slice(at + 1);
+  return later.find(n => n.why) || notes.find(n => n.why) || later.find(n => !n.checked) || notes[at + 1];
+}
 function correct() {
   if (!picked) return;
-  const at = notes.indexOf(picked);
-  if (!picked.checked) edit(() => { picked.checked = true; });
-  const next = notes.slice(at + 1).find(n => !n.checked) || notes[at + 1];
+  if (!picked.checked) edit(() => decide(picked));
+  const next = following(notes.indexOf(picked));
+  if (next) pick(next);
+}
+function asTab() {
+  if (!picked?.tab) return;
+  edit(() => decide(picked, picked.tab));
+  const next = following(notes.indexOf(picked));
   if (next) pick(next);
 }
 function notReal() {
@@ -233,7 +296,7 @@ function notReal() {
     notes.splice(at, 1);
     picked = null;
   });
-  if (notes.length) pick(notes[Math.min(at, notes.length - 1)]);
+  if (notes.length) pick(notes.some(n => n.why) ? following(at - 1) : notes[Math.min(at, notes.length - 1)]);
 }
 function addNote() {
   const time = Math.round(video.currentTime * 1000) / 1000;
@@ -247,12 +310,13 @@ function addOctave(by) {
     (b.string === picked.string + by / 6) - (a.string === picked.string + by / 6)
     || Math.abs(a.fret - picked.fret) - Math.abs(b.fret - picked.fret))[0];
   if (!other) return;
-  edit(() => { picked.checked = true; const add = {time: picked.time, ...other, checked: true, origin: null}; notes.push(add); picked = add; });
+  edit(() => { decide(picked); const add = {time: picked.time, ...other, checked: true, origin: null}; notes.push(add); picked = add; });
   pluck(midi(picked));
 }
 function allCorrect() {
   const until = video.currentTime + 0.02;
-  if (notes.some(n => !n.checked && n.time <= until)) edit(() => notes.forEach(n => { if (n.time <= until) n.checked = true; }));
+  const all = notes.filter(n => !n.checked && !n.why && n.time <= until);  // questions want an answer each
+  if (all.length) edit(() => all.forEach(n => decide(n)));
 }
 function otherString(by) {
   if (!picked) return;
@@ -276,7 +340,7 @@ async function loadRhythm(change) {
     if (name !== open || ticket !== rhythmAsk) return;
     rhythmSet = r.set; beats = r.beats;
     if (document.activeElement !== $("tempo")) $("tempo").value = Math.round(r.tempo);
-    $("tab-text").textContent = r.text;
+    sheetData = r.score; drawSheet();
     $("full-chords").checked = r.set.full_chords;
     $("get-gp").href = "/api/guitar-pro/" + encodeURIComponent(name); $("get-text").href = "/api/text/" + encodeURIComponent(name);
     $("rhythm-note").textContent = (!r.set.full_chords ? "" : r.chords.length ? "Showing full chord shapes, including strings you may not have played. " : "No known chord shapes found in this clip. ") + (r.metronome ? "Following the metronome in your recording. " : r.set.tempo ? `You set ${Math.round(r.set.tempo)}; your playing measures ${Math.round(r.tempo)}. ` : "Tempo worked out from your playing. ")
@@ -300,6 +364,83 @@ $("full-chords").onchange = e => loadRhythm({full_chords: e.target.checked});
 $("bar-here").onclick = () => { if (picked) loadRhythm({bar_at: picked.time}); };
 $("auto-rhythm").onclick = () => loadRhythm({tempo: null, bar_at: null});
 
+// ---------- the tab as it is written
+const sheet = new Score($("score"));
+let sheetData = null;
+const same = (a, b) => a.string === b.string && Math.abs(a.id - b.time) < 0.002;
+function drawSheet() {
+  if (!sheetData) return;
+  const known = new Map(notes.map(n => [`${n.string}|${n.time.toFixed(3)}`, n]));
+  for (const c of sheetData.bars.flat()) for (const w of c.notes || []) {
+    if (c.tied) continue;
+    const n = w.id === undefined ? null : known.get(`${w.string}|${w.id.toFixed(3)}`);
+    w.mark = [n && !n.checked ? n.why ? "asked" : "unchecked" : "", n && n === picked ? "picked" : ""].filter(Boolean).join(" ") || undefined;
+  }
+  sheet.set(sheetData);
+  $("page-empty").hidden = notes.length > 0; $("page-empty").textContent = "No notes yet.";
+}
+$("score").onclick = e => {
+  const w = sheet.noteAt(e.clientX, e.clientY), n = w && w.id !== undefined && notes.find(n => same(w, n));
+  if (n) pick(n);
+};
+/** Keep a row of the page in view. */
+function inView(row) {
+  const page = $("page");
+  if (!row) return;
+  const top = row.offsetTop, seen = top >= page.scrollTop && top + row.offsetHeight <= page.scrollTop + page.clientHeight;
+  if (!seen) page.scrollTop = Math.max(top - 20, 0);
+}
+
+// ---------- filling in from a tab
+let lastTab = null;  // {file, filename, tracks, track}, to try another track of the same file
+function showFilled() {
+  const asked = notes.filter(n => n.why).length;
+  $("from-tab").hidden = !clip?.from_tab;
+  const said = lastTab?.clip === open ? lastTab : null;
+  $("from-tab-text").textContent = (asked ? `${asked} ${asked === 1 ? "place needs" : "places need"} a look: the tab and the recording differ there.` : "Nothing left to look at where the tab was played.")
+    + (said?.agreed ? ` ${said.agreed} notes were checked for you.` : "") + (said?.warning ? " " + said.warning : "");
+  $("next-question").hidden = !asked;
+  $("track-box").hidden = !(said?.tracks.length > 1);
+  if (said) { $("track").replaceChildren(...said.tracks.map((t, i) => el("option", {value: i, textContent: t}))); $("track").value = said.track; }
+}
+const encode = file => new Promise((done, failed) => {
+  const reader = new FileReader();
+  reader.onload = () => done(reader.result.slice(reader.result.indexOf(",") + 1)); reader.onerror = () => failed(new Error("that file could not be read"));
+  reader.readAsDataURL(file);
+});
+async function fill(tab, track) {
+  const name = open;
+  await saving;
+  const reply = await api("fill/" + encodeURIComponent(name), {file: tab.file, filename: tab.filename, track});
+  lastTab = {...tab, ...reply, clip: name};
+  if (name === open) await loadClip(name);
+}
+const tabReady = () => { $("tab-go").disabled = !$("tab-file").files.length && !$("tab-paste").value.trim(); };
+$("know-tab").onclick = () => {
+  $("tab-file").value = ""; $("tab-paste").value = ""; $("tab-error").textContent = ""; $("tab-chosen").textContent = "Choose a Guitar Pro file";
+  video.pause(); tabReady(); $("tab-dialog").showModal();
+};
+$("tab-file").onchange = () => { $("tab-chosen").textContent = $("tab-file").files[0]?.name || "Choose a Guitar Pro file"; tabReady(); };
+$("tab-paste").oninput = tabReady;
+$("tab-dialog").onclose = () => setTimeout(() => document.activeElement?.blur());  // or the button it came from swallows the keys
+$("tab-dialog").ondragover = e => { e.preventDefault(); e.stopPropagation(); };
+$("tab-dialog").ondrop = e => { e.preventDefault(); e.stopPropagation(); dragDepth = 0; document.body.classList.remove("dropping"); if (e.dataTransfer.files.length) { $("tab-file").files = e.dataTransfer.files; $("tab-file").onchange(); } };
+$("tab-go").onclick = async () => {
+  $("tab-go").disabled = true; $("tab-error").textContent = "";
+  try {
+    const file = $("tab-file").files[0] || new Blob([$("tab-paste").value]);
+    await fill({file: await encode(file), filename: file.name || ""});
+    $("tab-dialog").close();
+  } catch (error) { $("tab-error").textContent = "Not filled in: " + error.message + "."; }
+  tabReady();
+};
+$("track").onchange = async e => { e.target.blur(); try { await fill(lastTab, Number(e.target.value)); } catch (error) { setSaved(error.message, true); showFilled(); } };
+$("next-question").onclick = () => { const n = following(picked ? notes.indexOf(picked) : -1); if (n) pick(n); };
+$("unfill").onclick = async () => {
+  if (!confirm("Take out everything the tab filled in? What you checked yourself stays.")) return;
+  try { await saving; await api("unfill/" + encodeURIComponent(open), {}); lastTab = null; loadClip(open, true); } catch (error) { setSaved(error.message, true); }
+};
+
 // ---------- choosing notes and playing
 function nearest(time) {
   return notes.reduce((best, n) => !best || Math.abs(n.time - time) < Math.abs(best.time - time) ? n : best, null);
@@ -309,7 +450,7 @@ function pick(n, play = true, seek = true) {
   if (picked && seek) {
     if (play) hear(); else { snippet = null; video.pause(); video.currentTime = picked.time + 0.05; }
   }
-  showPicked(); center();
+  showPicked(); center(); inView(picked && sheet.rowOf(w => same(w, picked)));
 }
 function step(by) {
   if (!notes.length) return;
@@ -330,7 +471,8 @@ function togglePlay() {
   snippet = null;
   if (video.paused) start(); else video.pause();
 }
-video.onplay = video.onpause = () => { $("play").textContent = video.paused ? "Play" : "Pause"; };
+video.onplay = video.onpause = () => { $("play").textContent = video.paused ? "Play" : "Pause"; $("big-play").classList.toggle("playing", !video.paused); $("big-play").setAttribute("aria-label", video.paused ? "Play" : "Pause"); };
+$("big-play").onclick = e => { e.currentTarget.blur(); togglePlay(); };
 
 let sound = null;
 function pluck(m) {
@@ -342,18 +484,36 @@ function pluck(m) {
   tone.connect(gain).connect(sound.destination); tone.start(now); tone.stop(now + 0.6);
 }
 
-// ---------- techniques, coded as in techniques.py
-const HOW = {"": "Picked normally", s: "Slide from the note before", h: "Hammer-on", p: "Pull-off",
-  b1: "Bend up 1 fret", b2: "Bend up 2 frets", b3: "Bend up 3 frets",
-  r1: "Bend up 1 fret and back", r2: "Bend up 2 frets and back", r3: "Bend up 3 frets and back"};
-$("how").append(...Object.entries(HOW).map(([value, textContent]) => el("option", {value, textContent})));
-$("how").onchange = e => { setHow(e.target.value); e.target.blur(); };
-function mark(n) {
-  if (!n.how) return "";
-  if (n.how === "s") { const last = notes.slice(0, notes.indexOf(n)).findLast(o => o.string === n.string); return last && last.fret > n.fret ? "\\" : "/"; }
-  return n.how === "h" || n.how === "p" ? n.how : "";
+// ---------- techniques, coded as in techniques.py and written as on the page
+const HOW = {"": "picked", s: "slid to", h: "hammered on", p: "pulled off", b1: "bent \u00bd", b2: "bent full", b3: "bent 1\u00bd",
+  r1: "bent \u00bd and back down", r2: "bent full and back down", r3: "bent 1\u00bd and back down", n: "as a harmonic"};
+const HARMONICS = [12, 19, 24];
+const AMOUNT = {1: "\u00bd", 2: "full", 3: "1\u00bd"};
+const bent = n => /^[br]/.test(n?.how || "");
+for (const [how, text] of [["", "Picked"], ["h", "Hammer-on"], ["p", "Pull-off"], ["s", "Slide"], ["b", "Bend"], ["n", "Harmonic"]])
+  $("how").append(el("button", {textContent: text, onclick: () => setHow(how === "b" ? (bent(picked) ? picked.how : "b2") : how)}));
+for (const n of [1, 2, 3]) $("amount").append(el("button", {textContent: AMOUNT[n], onclick: () => setHow(picked.how[0] + n)}));
+$("release").onchange = e => { setHow((e.target.checked ? "r" : "b") + picked.how[1]); e.target.blur(); };
+/** Bends, slides, hammer-ons and pull-offs along the time line, as on the page. */
+function signs() {
+  const out = [];
+  for (const n of notes) {
+    if (!n.how || n.how === "n") continue;
+    const x = n.time * zoom, y = rowY(n.string), start = from(n), left = start && start.fret !== n.fret ? start.time * zoom : null;
+    if (n.how === "s") {
+      const d = left !== null && start.fret > n.fret ? -5 : 5;
+      out.push(`<path class="slide" d="M${left === null ? x - 22 : Math.min(left + 11, x - 14)} ${y + d}L${x - 11} ${y - d}"/>`);
+    } else if (bent(n)) {
+      const a = x + 11, b = a + 12, tip = TOP - 20;
+      out.push(`<path class="bend" d="M${a} ${y - 3}Q${b} ${y - 3} ${b} ${tip + 6}"/><path class="tip" d="M${b} ${tip}l-3.5 7h7z"/><text class="amount" x="${b}" y="${tip - 4}">${AMOUNT[n.how[1]]}</text>`);
+      if (n.how[0] === "r") out.push(`<path class="bend" d="M${b} ${tip}Q${b + 13} ${tip} ${b + 13} ${TOP - 8}"/><path class="tip" d="M${b + 13} ${TOP - 2}l-3.5 -7h7z"/>`);
+    } else {
+      const l = left === null ? x - 24 : left;
+      out.push(`<path class="arc" d="M${l} ${y - 12}Q${(l + x) / 2} ${y - 22} ${x} ${y - 12}"/><text class="amount" x="${(l + x) / 2}" y="${y - 19}">${n.how.toUpperCase()}</text>`);
+    }
+  }
+  return out.join("");
 }
-const bent = n => /^[br]/.test(n.how || "") ? (n.how[0] === "b" ? "\u2191" : "\u2191\u2193") : "";
 
 // ---------- the tab
 function drawTab() {
@@ -361,13 +521,16 @@ function drawTab() {
   strip.replaceChildren(...STRINGS.map((_, s) => { const w = el("div", {className: "wire"}); w.style.top = rowY(s) + "px"; return w; }),
     ...beats.map((t, i) => { const b = el("div", {className: i % 4 ? "beat" : "beat bar"}); b.style.left = t * zoom + "px"; return b; }),
     ...notes.map(n => {
-      const e = el("div", {className: n.how ? "note how" : "note", textContent: mark(n) + n.fret + bent(n), title: n.how ? HOW[n.how] : ""});
+      const e = el("div", {className: "note", textContent: (n.how === "n" ? "\u25c7" : "") + n.fret, title: HOW[n.how || ""]});
       e.style.left = n.time * zoom + "px"; e.style.top = rowY(n.string) + "px";
       e.onpointerdown = ev => dragNote(ev, n, e);
       n.view = undefined; views.set(n, e);
       return e;
     }));
-  colourNotes(); drawWave();
+  const over = document.createElement("div");
+  over.className = "signs score"; over.innerHTML = `<svg width="${clip.duration * zoom}" height="${HIGH}">${signs()}</svg>`;
+  strip.append(over);
+  colourNotes(); drawWave(); showFilled();
   const done = notes.filter(n => n.checked).length;
   $("count").textContent = `${done} of ${notes.length} notes checked`;
 }
@@ -377,12 +540,12 @@ function colourNotes() {
     const list = views.get(n)?.classList;
     if (!list) continue;
     list.toggle("checked", n.checked); list.toggle("picked", n === picked);
-    list.toggle("doubt", !n.checked && n.confidence < 0.7);
+    list.toggle("asked", !n.checked && Boolean(n.why));
   }
 }
 function drawWave() {
   if (!clip?.peaks) return;
-  const w = tab.clientWidth, h = 160, ratio = devicePixelRatio || 1;
+  const w = tab.clientWidth, h = HIGH, ratio = devicePixelRatio || 1;
   wave.width = w * ratio; wave.height = h * ratio; wave.style.width = w + "px"; wave.style.height = h + "px";
   wave.style.marginBottom = -h + "px";
   const c = wave.getContext("2d");
@@ -414,7 +577,7 @@ function dragNote(ev, n, view) {
     view.onpointermove = view.onpointerup = null;
     if (!moved) return pick(n);
     picked = n;
-    edit(() => Object.assign(n, {time: Math.round(time * 1000) / 1000, ...places(midi(n)).find(p => p.string === string), checked: true}));
+    edit(() => decide(n, {time: Math.round(time * 1000) / 1000, ...places(midi(n)).find(p => p.string === string)}));
   };
 }
 strip.onpointerdown = ev => {
@@ -446,18 +609,30 @@ const cells = [];
   $("names").append(...STRINGS.map((n, s) => { const e = el("span", {textContent: n}); e.style.top = rowY(s) + 1 + "px"; return e; }));
 }
 function showPicked() {
-  colourNotes();
-  for (const id of ["right", "false", "octave", "below", "replay", "how"]) $(id).disabled = !picked;
-  $("how").value = picked?.how || "";
+  colourNotes(); drawSheet();
+  for (const id of ["right", "false", "octave", "below", "replay"]) $(id).disabled = !picked;
+  const how = picked?.how || "", others = alike(picked);
+  [...$("how").children].forEach((b, i) => { b.disabled = !picked || i === 5 && !HARMONICS.includes(picked.fret); b.setAttribute("aria-pressed", Boolean(picked) && ["", "h", "p", "s", "b", "n"][i] === (bent(picked) ? "b" : how)); });
+  $("bend-box").hidden = !bent(picked); $("release").checked = how[0] === "r";
+  [...$("amount").children].forEach((b, i) => b.setAttribute("aria-pressed", bent(picked) && how[1] === String(i + 1)));
+  $("alike").hidden = !others.length || !picked.checked;
+  if (others.length) $("alike").textContent = `Do the same for ${others.length} more from fret ${from(picked).fret} to ${picked.fret}`;
+  $("as-tab").hidden = !picked?.tab; $("right").textContent = picked?.tab ? "As it was heard" : picked?.why ? "Yes" : "Correct"; $("false").textContent = picked?.why && !picked.tab && picked.why !== "place" ? "No" : "Not a real note";
   $("undo").disabled = !past.length; $("redo").disabled = !future.length;
   for (const {string, fret, b} of cells) {
     const same = picked && TUNING[string] + fret === midi(picked);
     b.className = !picked ? "" : same && string === picked.string ? "here" : same ? "same" : "";
   }
-  $("question").textContent = !picked ? "Click a note in the tab to check it."
-    : `${pitch(midi(picked))} on the ${picked.string === 5 ? "high e" : picked.string === 0 ? "low E" : STRINGS[picked.string]} string, ` +
-      (picked.fret ? `fret ${picked.fret}` : "open") +
-      (picked.how ? `, ${HOW[picked.how].toLowerCase()}` : "") + (picked.checked ? ". Checked." : ". Is that right?");
+  $("question").textContent = picked ? ask(picked) : "Click a note in the tab to check it.";
+}
+const onString = n => (n.fret ? `fret ${n.fret}` : "open") + ` on the ${n.string === 5 ? "high e" : n.string === 0 ? "low E" : STRINGS[n.string]} string`;
+const played = n => `${onString(n)}, ${HOW[n.how || ""]}`;
+function ask(n) {
+  if (n.why === "unheard") return `The tab has ${played(n)}, here. I could not hear it. Did you play it?`;
+  if (n.why === "extra") return `I heard ${played(n)}, but the tab does not have it. Did you play it?`;
+  if (n.why === "differs") return `The tab has ${played(n.tab)}. It sounded like ${onString(n)}. Which was it?`;
+  if (n.why === "place") return `The tab has ${played(n)}, but your hand looked further away. Did you play it there?`;
+  return `${pitch(midi(n))}: ${played(n)}.` + (n.checked ? n.by === "tab" ? " Checked with the tab." : " Checked." : " Is that right?");
 }
 
 // ---------- drawing on the video
@@ -507,6 +682,7 @@ function tick() {
     if (snippet && now >= snippet.end) { video.pause(); video.currentTime = snippet.back; snippet = null; }
     if (!marking && clip) {
       $("head").style.transform = `translateX(${now * zoom}px)`;
+      if (now !== lastTime) { const row = sheet.cursor(now); if (!video.paused && !snippet) inView(row); }
       if (!video.paused && !snippet) {
         tab.scrollLeft = now * zoom - tab.clientWidth / 2;
         const current = notes.findLast(n => n.time <= now + 0.02);
@@ -528,16 +704,21 @@ function startMarking(name, again) {
   if (marking) return;
   marking = {name, again, marks: [], neck: null, drag: null};
   video.pause(); snippet = null;
-  showOnly("editor"); editor.classList.add("marking");
+  showOnly("editor"); working(false); $("from-tab").hidden = true;
   $("title").textContent = name; $("count").textContent = "";
-  setSaved(""); $("marking").hidden = false; $("review").hidden = true;
+  setSaved("");
   if (video.dataset.clip !== name) { video.src = "/api/video/" + encodeURIComponent(name); video.dataset.clip = name; }
   const length = () => { $("mark-time").max = Math.max(video.duration - 0.1, 0); $("mark-time").value = video.currentTime; };
   if (video.readyState) length(); else video.addEventListener("loadedmetadata", length, {once: true});
   askMark();
 }
 function stopMarking() {
-  marking = null; editor.classList.remove("marking"); $("marking").hidden = true; $("review").hidden = false;
+  marking = null; working(true);
+}
+/** Show the parts for checking notes, or the ones for marking the neck. */
+function working(on) {
+  editor.classList.toggle("marking", !on); $("marking").hidden = on;
+  for (const id of ["review", "panel", "page", "know-tab", "fix-neck"]) $(id).hidden = !on;
 }
 const corners = () => [["fret-a", "low", "low E (thickest string)"], ["fret-a", "high", "high e (thinnest string)"],
   ["fret-b", "low", "low E (thickest string)"], ["fret-b", "high", "high e (thinnest string)"]];
@@ -628,12 +809,12 @@ $("remove-clip").onclick = async () => {
 };
 const keys = {
   " ": togglePlay, ArrowLeft: () => step(-1), ArrowRight: () => step(1), ArrowUp: () => otherString(1), ArrowDown: () => otherString(-1),
-  Enter: correct, x: notReal, Delete: notReal, Backspace: notReal, o: () => addOctave(12), O: () => addOctave(-12), a: addNote, r: hear, s: () => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]),
+  Enter: correct, t: asTab, x: notReal, Delete: notReal, Backspace: notReal, o: () => addOctave(12), O: () => addOctave(-12), a: addNote, r: hear, s: () => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]),
   h: () => toggleHow("h"), p: () => toggleHow("p"), l: () => toggleHow("s"), b: () => toggleHow("b2"), B: () => toggleHow("r2"),
   z: () => restore(past, future), Z: () => restore(future, past),
 };
 addEventListener("keydown", e => {
-  if (!clip?.notes || marking || editor.hidden || e.altKey) return;
+  if (!clip?.notes || marking || editor.hidden || e.altKey || document.querySelector("dialog[open]")) return;
   const undoKeys = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z";
   if ((e.metaKey || e.ctrlKey) && !undoKeys) return;
   if (e.target.closest("select, input[type=number], aside, details, header") && !undoKeys) return;

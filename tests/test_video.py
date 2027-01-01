@@ -64,3 +64,18 @@ def test_tracker_follows_a_moving_neck():
     point = [(fretboard.fret_x(7), 0)]
     assert np.allclose(fretboard.project(found, point), fretboard.project(shift @ TRUE_H, point), atol=1.0)
     assert tracker.lost == 0
+
+
+def test_lines_hold_still_where_the_neck_is_covered():
+    rng = np.random.default_rng(0)
+    noise = cv2.GaussianBlur(rng.integers(0, 255, (900, 1600), dtype=np.uint8), (5, 5), 0)
+    tracker, spots = fretboard.NeckTracker(noise, TRUE_H), [(fretboard.fret_x(f), y) for f in (0, 5, 12, 20) for y in (-20, 20)]
+    for i in range(12):
+        shift = np.float64([[1, 0, 3 * i], [0, 1, -2 * i], [0, 0, 1]])
+        picture = cv2.warpPerspective(noise, shift, (1600, 900))
+        picture = np.clip(picture + rng.normal(0, 12, picture.shape), 0, 255).astype(np.uint8)
+        if i > 2:  # a hand over everything up to the ninth fret
+            picture[:, :int(fretboard.project(shift @ TRUE_H, [(fretboard.fret_x(9), 0)])[0, 0])] = 90
+        off = fretboard.project(tracker.update(picture), spots) - fretboard.project(shift @ TRUE_H, spots)
+        assert np.linalg.norm(off, axis=1).max() < 6
+    assert tracker.lost == 0

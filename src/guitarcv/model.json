@@ -8,18 +8,20 @@
   "across2",
   "fret",
   "string",
-  "timbre"
+  "timbre",
+  "ring"
  ],
  "position": [
-  1.6930202202303521,
-  0.9122188780503222,
-  0.4077137345104844,
-  -0.6871600509263028,
-  -2.4138442192860516,
-  -0.4858044493032972,
-  1.4461930364723223,
-  -0.6238095180870123,
-  0.704623439817508
+  1.6196018789721978,
+  0.6493496115598164,
+  0.3790821993024881,
+  -0.3919436717205345,
+  -2.1995452065860537,
+  -0.5383455218992941,
+  0.48201523893281006,
+  0.20337286160948392,
+  0.7184768517573288,
+  3.264044286933852
  ],
  "filter_features": [
   "length",
@@ -32,16 +34,67 @@
   "overtone"
  ],
  "filter": null,
+ "rescue": null,
+ "technique_features": [
+  "one",
+  "rule slide",
+  "rule bend",
+  "attack",
+  "pick",
+  "louder",
+  "up",
+  "step",
+  "open",
+  "gap",
+  "glide",
+  "travel",
+  "fits",
+  "rise",
+  "across"
+ ],
+ "technique": null,
+ "string_change": 1.7,
  "report": {
-  "checked": 1392,
-  "clips": 12,
-  "before": 1322,
-  "after": 1336,
+  "checked": 1630,
+  "clips": 16,
+  "before": 1530,
+  "after": 1613,
   "by_clip": true,
-  "false_notes": 58,
-  "false_caught": 16,
-  "real_lost": 21,
+  "false_notes": 40,
+  "false_caught": 6,
+  "real_lost": 18,
+  "missed": 23,
+  "missed_found": 0,
+  "invented": 1,
+  "techniques": {
+   "use": false,
+   "joined": {
+    "marked": 34,
+    "clips": 2,
+    "rules": 0,
+    "rules_wrong": 0,
+    "learned": 0,
+    "learned_wrong": 1
+   },
+   "slides": {
+    "marked": 30,
+    "clips": 5,
+    "rules": 26,
+    "rules_wrong": 0,
+    "learned": 26,
+    "learned_wrong": 5
+   },
+   "bends": {
+    "marked": 22,
+    "clips": 3,
+    "rules": 20,
+    "rules_wrong": 1,
+    "learned": 20,
+    "learned_wrong": 1
+   }
+  },
   "use_position": true,
-  "use_filter": false
+  "use_filter": false,
+  "use_rescue": false
  }
 }

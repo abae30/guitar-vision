@@ -1,5 +1,6 @@
 """The local web app: play live and keep the tab, and the workshop to correct clips and train."""
 
+import base64
 import hashlib
 import json
 import queue
@@ -16,7 +17,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import numpy as np
 
-from guitarcv import audio, fretboard, live, media, model, render, sheets, vision
+from guitarcv import audio, fretboard, live, media, model, render, score, sheets, vision
 from guitarcv.library import Library, NeedsNeck
 
 WEB = Path(__file__).with_name("web")
@@ -105,7 +106,8 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
     started = code_time()
     build = hashlib.sha1(b"".join(body for body, _ in pages.values())).hexdigest()[:12]
 
-    def start_take(camera: str, microphone: str, tempo: float | None, name: str) -> None:
+    def start_take(camera: str, microphone: str, tempo: float | None, name: str, analyse: bool) -> None:
+        """`analyse` gets the recording ready for the workshop once it is over."""
         name = library.new_name(name)
         known = live.devices()
         if camera not in known["cameras"] or microphone not in known["microphones"]:
@@ -120,14 +122,16 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
             except BaseException:
                 worker.free.set()
                 raise
-        threading.Thread(target=finish_take, args=(takes[-1],), daemon=True).start()
+        threading.Thread(target=finish_take, args=(takes[-1], analyse), daemon=True).start()
 
-    def finish_take(take: live.Take) -> None:
+    def finish_take(take: live.Take, analyse: bool) -> None:
         take.stopped.wait()
         with starting:
             if takes[-1] is take:
                 worker.free.set()
         take.finished.wait()
+        if analyse and take.clip in library.names():
+            worker.add(take.clip)
         worker.version += 1  # its video can be shown now
 
     def current_take() -> live.Take:
@@ -155,7 +159,10 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
             raise RuntimeError("wait until processing has finished")
 
     def overview() -> dict:
-        clips = [{**library.summary(n), "job": worker.status.get(n)} for n in library.names()]
+        names, busy = library.names(), finishing()
+        clips = [{"name": n, "ready": False, "neck": True, "proxy": False, "notes": 0, "checked": 0, "removed": 0, "asked": 0,
+                  "job": {"stage": "Finishing the video", "fraction": 0}} for n in sorted(busy)]
+        clips += [{**library.summary(n), "job": worker.status.get(n)} for n in names if n not in busy]
         fitted = model.Model.load(library.model_path)
         return {
             "build": build, "outdated": code_time() != started, "clips": clips, "version": worker.version, "training": worker.training,
@@ -187,7 +194,9 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
 
     def tab(name: str) -> dict:
         strikes, found, names = library.shown(name)
+        beats = [[at, 4 * i] for i, at in enumerate(found.beats)]
         return {"tempo": found.tempo, "fit": found.fit, "beats": found.beats, "metronome": found.metronome, "text": render.ascii_tab(strikes, names), "chords": list(names.values()),
+                "score": score.bars(strikes, found.tempo, beats=beats),
                 "set": library.rhythm_settings(name)}
 
     class Handler(BaseHTTPRequestHandler):
@@ -287,7 +296,8 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
                 return self.reply({})
             if url.path == "/api/live/start":
                 tempo = data.get("tempo")
-                start_take(str(data["camera"]), str(data["microphone"]), None if tempo is None else float(tempo), str(data.get("name", "")))
+                start_take(str(data["camera"]), str(data["microphone"]), None if tempo is None else float(tempo), str(data.get("name", "")),
+                           bool(data.get("analyse")))
                 return self.reply({})
             if url.path == "/api/live/stop":
                 current_take().stop(bool(data.get("keep", True)))
@@ -318,7 +328,17 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
             if what in ("rename", "remove", "neck"):
                 settled(name)
             library.video(name)
-            if what == "save":
+            if what == "fill":
+                settled(name)
+                if not library.ready(name):
+                    raise RuntimeError("wait until the clip has been processed")
+                track = data.get("track")
+                self.reply(library.fill(name, base64.b64decode(data["file"]), str(data.get("filename", "")), None if track is None else int(track)))
+            elif what == "unfill":
+                settled(name)
+                library.unfill(name)
+                self.reply({})
+            elif what == "save":
                 self.reply({"revision": library.save_labels(name, data)})
             elif what == "rhythm":
                 library.set_rhythm(name, data.get("tempo"), data.get("bar_at"), data.get("full_chords", False),
@@ -443,7 +463,7 @@ def refresh_old(library: Library, worker) -> None:
 def open_server(port: int) -> ThreadingHTTPServer:
     """The app on the user's own library, at this port or one of the next."""
     if sys.platform != "darwin":
-        raise RuntimeError("Guitar CV only runs on a Mac")
+        raise RuntimeError("Guitar Vision Pro only runs on a Mac")
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is missing. Install it with `brew install ffmpeg` (see brew.sh), then try again")
     library = Library()
@@ -462,7 +482,7 @@ def open_server(port: int) -> ThreadingHTTPServer:
 def serve(clip: str | None = None, port: int = PORT, open_browser: bool = True) -> None:
     server = open_server(port)
     url = f"http://127.0.0.1:{server.server_port}/" + (f"workshop#{clip}" if clip else "")
-    print(f"Guitar CV is running at {url}\nLeave this window open while you use it. Press Ctrl+C to stop.")
+    print(f"Guitar Vision Pro is running at {url}\nLeave this window open while you use it. Press Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(url)
     try:
