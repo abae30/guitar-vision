@@ -33,12 +33,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from guitarcv import audio, capture, downloads, fretboard, hand, media, model, polynet, score, sheets, vision
-from guitarcv.hand import HandTracker
-from guitarcv.library import Library
-from guitarcv.microphone import Microphone
-from guitarcv.media import PROXY_FPS as FPS, SAMPLE_RATE
-from guitarcv.transcriber import FRESH, WIDE, Transcriber
+from guitarvision import audio, capture, downloads, fretboard, hand, media, model, polynet, score, sheets, vision
+from guitarvision.hand import HandTracker
+from guitarvision.library import Library
+from guitarvision.microphone import Microphone
+from guitarvision.media import PROXY_FPS as FPS, SAMPLE_RATE
+from guitarvision.transcriber import FRESH, WIDE, Transcriber
 
 WIDTH, HEIGHT = 1280, 720
 LONGEST = 15 * 60  # seconds in one take

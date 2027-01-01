@@ -16,8 +16,8 @@ from xml.etree import ElementTree
 
 import guitarpro
 
-from guitarcv.techniques import HARMONICS
-from guitarcv.theory import MAX_FRET, STANDARD_TUNING, note_name
+from guitarvision.techniques import HARMONICS
+from guitarvision.theory import MAX_FRET, STANDARD_TUNING, note_name
 
 LARGEST = 20_000_000  # bytes, also once unpacked
 LONGEST = 5000  # bars with repeats written out

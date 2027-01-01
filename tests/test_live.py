@@ -10,9 +10,9 @@ import urllib.request
 import numpy as np
 import pytest
 
-from guitarcv import app, audio, live, media, microphone, model, polynet, sheets, transcriber
-from guitarcv.audio import Note
-from guitarcv.library import Library
+from guitarvision import app, audio, live, media, microphone, model, polynet, sheets, transcriber
+from guitarvision.audio import Note
+from guitarvision.library import Library
 
 RATE = 16000
 

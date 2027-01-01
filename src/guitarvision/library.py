@@ -19,8 +19,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from guitarcv import align, audio, chords, fretboard, fusion, media, model, render, rhythm, score, tabfile, techniques, theory, vision
-from guitarcv.theory import Position
+from guitarvision import align, audio, chords, fretboard, fusion, media, model, render, rhythm, score, tabfile, techniques, theory, vision
+from guitarvision.theory import Position
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$")

@@ -7,8 +7,8 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
-from guitarcv.render import Strike
-from guitarcv.theory import MAX_FRET, STANDARD_TUNING
+from guitarvision.render import Strike
+from guitarvision.theory import MAX_FRET, STANDARD_TUNING
 
 NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 # Low E to high e, commonest first: when several shapes fit, the first is taken.

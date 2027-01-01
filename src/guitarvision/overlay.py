@@ -6,13 +6,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from guitarcv import fretboard
-from guitarcv.audio import Note
-from guitarcv.fusion import Choice
-from guitarcv.render import LABELS
-from guitarcv.theory import note_name
-from guitarcv.media import PROXY_FPS
-from guitarcv.vision import Frame
+from guitarvision import fretboard
+from guitarvision.audio import Note
+from guitarvision.fusion import Choice
+from guitarvision.render import LABELS
+from guitarvision.theory import note_name
+from guitarvision.media import PROXY_FPS
+from guitarvision.vision import Frame
 
 GREEN, YELLOW, RED, WHITE = (0, 220, 0), (0, 220, 255), (0, 0, 255), (255, 255, 255)
 

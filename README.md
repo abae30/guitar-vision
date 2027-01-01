@@ -1,9 +1,9 @@
-# Guitar Vision Pro
+# Guitar Vision
 
 Play your guitar in front of your Mac or iPhone, and the tab writes itself while you play.
 
 Any pitch can be played in several places on a guitar, so sound alone cannot say which string
-and fret you used. Guitar Vision Pro listens for the notes **and** watches your fretting hand, and puts
+and fret you used. Guitar Vision listens for the notes **and** watches your fretting hand, and puts
 the two together. Everything runs on your Mac; no video or sound leaves it.
 
 - **Live tab** with bends, slides, chord names, rhythm and a line that follows the music
@@ -27,17 +27,17 @@ an iPhone is optional, but recommended.
 
 2. Get the code. Put it where it can stay, because the app runs from this folder:
 
-       git clone https://github.com/abae30/guitar-cv.git
-       cd guitar-cv
-       uv run guitarcv install
+       git clone https://github.com/abae30/guitar-vision.git
+       cd guitar-vision
+       uv run guitarvision install
 
-3. Double-click `Guitar Vision Pro.app` in that folder, or drag it to the Dock. macOS asks for the camera
+3. Double-click `Guitar Vision.app` in that folder, or drag it to the Dock. macOS asks for the camera
    and the microphone.
 
-Prefer a browser? `uv run guitarcv app` opens the same thing there. The first time you press the
+Prefer a browser? `uv run guitarvision app` opens the same thing there. The first time you press the
 record button, about 200 MB of ready-made models are downloaded.
 
-**Update** with `git pull`, then run `uv run guitarcv install` again. Your recordings, corrections
+**Update** with `git pull`, then run `uv run guitarvision install` again. Your recordings, corrections
 and your own trained model are never touched.
 
 ## Record
@@ -111,7 +111,7 @@ delete `trained/model.json`.
 
 | Where | What |
 |---|---|
-| `src/guitarcv/live.py`, `transcriber.py` | playing live |
+| `src/guitarvision/live.py`, `transcriber.py` | playing live |
 | `polynet.py`, `audio.py` | hearing the notes |
 | `fretboard.py`, `hand.py`, `vision.py` | following the neck and the hand |
 | `fusion.py`, `model.py` | choosing string and fret; `model.json` holds what was learned |
@@ -120,7 +120,7 @@ delete `trained/model.json`.
 | `web/` | the app's pages |
 
 What you make stays in folders git ignores: `recordings/`, `output/`, `sheets/` (live tabs), `labels/`
-(corrections), `trained/` and `removed/`. After training, `uv run guitarcv share-model` turns your model
+(corrections), `trained/` and `removed/`. After training, `uv run guitarvision share-model` turns your model
 into the one the program comes with.
 
 Other commands: `transcribe NAME`, `eval NAME`, `train`, `record`, `check FILE`.

@@ -27,9 +27,9 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import expit, logsumexp
 
-from guitarcv import fretboard, fusion, techniques, theory, vision
-from guitarcv.audio import CLEAR, FRAME, Note, overlooked
-from guitarcv.theory import Position
+from guitarvision import fretboard, fusion, techniques, theory, vision
+from guitarvision.audio import CLEAR, FRAME, Note, overlooked
+from guitarvision.theory import Position
 
 POSITION_FEATURES = ("hand", "open", "along", "along2", "across", "across2", "fret", "string", "timbre", "ring")
 HAND_SET = np.array([1.0] + [0.0] * (len(POSITION_FEATURES) - 1))
@@ -42,7 +42,7 @@ MIN_RESCUED = 5  # missed notes that must be found before faint sounds are let i
 # The rules in techniques.py as weights: what they say goes, until marked notes say otherwise.
 RULES = np.zeros((len(techniques.FEATURES), len(techniques.KINDS)))
 RULES[0], RULES[1, 2], RULES[2, 3] = (2, -2, -2, -2), 8, 8
-SHIPPED = Path(__file__).with_name("model.json")  # what the program comes with; `guitarcv share-model` renews it
+SHIPPED = Path(__file__).with_name("model.json")  # what the program comes with; `guitarvision share-model` renews it
 
 
 @dataclass

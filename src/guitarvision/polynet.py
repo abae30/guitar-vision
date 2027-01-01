@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from guitarcv import downloads
+from guitarvision import downloads
 
 RATE = 16000
 HOP = 160  # 10 ms

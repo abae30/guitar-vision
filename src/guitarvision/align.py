@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from guitarcv import fusion, techniques
-from guitarcv.audio import FAINT, Note
-from guitarcv.theory import Position
+from guitarvision import fusion, techniques
+from guitarvision.audio import FAINT, Note
+from guitarvision.theory import Position
 
 SKIP_TAB = 0.7  # cost, per note, of something in the tab that was not played
 SKIP_HEARD = 0.6  # the same for something played that is not in the tab

@@ -7,11 +7,11 @@ from pathlib import Path
 import librosa
 import numpy as np
 
-from guitarcv import metronome, polynet
-from guitarcv.cache import cached
-from guitarcv.fusion import ROLL, strikes, strum_at
-from guitarcv.media import SAMPLE_RATE, load_audio
-from guitarcv.theory import MAX_FRET, STANDARD_TUNING
+from guitarvision import metronome, polynet
+from guitarvision.cache import cached
+from guitarvision.fusion import ROLL, strikes, strum_at
+from guitarvision.media import SAMPLE_RATE, load_audio
+from guitarvision.theory import MAX_FRET, STANDARD_TUNING
 
 HOP = polynet.HOP
 FRAME = HOP / SAMPLE_RATE  # 10 ms

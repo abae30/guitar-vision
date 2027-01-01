@@ -8,7 +8,7 @@ page, in which case only the reviewed part of the clip is scored.
 import json
 from pathlib import Path
 
-from guitarcv.theory import Position
+from guitarvision.theory import Position
 
 
 def score(predicted: list[dict], truth: list[dict], tolerance: float = 0.1) -> dict:

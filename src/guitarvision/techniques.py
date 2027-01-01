@@ -16,9 +16,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from guitarcv.audio import FRAME, PITCH_STEP as STEP, Note
-from guitarcv.fretboard import fret_x
-from guitarcv.theory import MAX_FRET
+from guitarvision.audio import FRAME, PITCH_STEP as STEP, Note
+from guitarvision.fretboard import fret_x
+from guitarvision.theory import MAX_FRET
 
 CODES = {"", "s", "h", "p", "b1", "b2", "b3", "r1", "r2", "r3", "n"}
 HARMONICS = {12, 19, 24}  # frets where a harmonic is the same pitch as the fretted note

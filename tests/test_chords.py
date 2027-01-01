@@ -1,5 +1,5 @@
-from guitarcv import chords, render
-from guitarcv.render import Strike
+from guitarvision import chords, render
+from guitarvision.render import Strike
 
 
 def strum(step, shape):

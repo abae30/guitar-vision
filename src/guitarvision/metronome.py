@@ -3,7 +3,7 @@
 import librosa
 import numpy as np
 
-from guitarcv.media import SAMPLE_RATE
+from guitarvision.media import SAMPLE_RATE
 
 HOP = 160  # 10 ms
 LOUD = (30.0, 36.0, 42.0, 48.0)  # dB the 3-8 kHz range must jump by; picking a string usually stays under

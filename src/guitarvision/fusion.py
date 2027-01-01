@@ -15,7 +15,7 @@ from itertools import product
 import numpy as np
 from scipy.special import logsumexp
 
-from guitarcv.theory import Position
+from guitarvision.theory import Position
 
 TOGETHER = 0.04  # seconds; notes this close were struck as one
 ROLL = 0.13  # longest gap between neighbouring strings of a strum

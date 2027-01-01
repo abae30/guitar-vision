@@ -1,8 +1,8 @@
 import numpy as np
 
-from guitarcv import audio, fusion, metronome, render, rhythm, theory
-from guitarcv.evaluate import score
-from guitarcv.theory import Position
+from guitarvision import audio, fusion, metronome, render, rhythm, theory
+from guitarvision.evaluate import score
+from guitarvision.theory import Position
 
 
 def test_e4_has_every_position():

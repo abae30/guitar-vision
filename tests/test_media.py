@@ -3,8 +3,8 @@ import subprocess
 import numpy as np
 import pytest
 
-from guitarcv import media
-from guitarcv.check import check
+from guitarvision import media
+from guitarvision.check import check
 
 
 def ffmpeg(*args):

@@ -14,8 +14,8 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from guitarcv import media, score
-from guitarcv.library import Library, match, merge
+from guitarvision import media, score
+from guitarvision.library import Library, match, merge
 
 STEADY = 0.7  # share of notes on the beat above which a tab is shown in bars unasked
 

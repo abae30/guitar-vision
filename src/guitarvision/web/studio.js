@@ -34,7 +34,7 @@ addEventListener("pointerdown", e => { for (const menu of document.querySelector
 
 // ---------- recordings
 async function refresh() {
-  try { known = await api("recordings"); } catch { return say("Guitar Vision Pro has stopped. Open it again.", true); }
+  try { known = await api("recordings"); } catch { return say("Guitar Vision has stopped. Open it again.", true); }
   build ??= known.build;
   if (known.build !== build && !running) return location.reload();
   $("outdated").hidden = !known.outdated;
@@ -95,7 +95,7 @@ function route() {
   open = decodeURIComponent(location.hash.slice(1)) || null; shown = null; peeking = false;
   stopFixing(); hush(); video.pause(); video.removeAttribute("src"); delete video.dataset.name; video.load();
   $("home").hidden = Boolean(open); $("desk").hidden = !open;
-  if (!open) { document.title = "Guitar Vision Pro"; listed = ""; drawList(); return refresh(); }
+  if (!open) { document.title = "Guitar Vision"; listed = ""; drawList(); return refresh(); }
   layout(false); say(""); saved.set({columns: []}); saved.cursor(undefined); following = true; paper.scrollTop = 0; $("empty").hidden = true;
   load();
 }

@@ -5,8 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from guitarcv.hand import HandTracker
-from guitarcv.media import load_audio, video_info
+from guitarvision.hand import HandTracker
+from guitarvision.media import load_audio, video_info
 
 DETECT_WIDTH = 1920
 

@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import numpy as np
 
-from guitarcv import audio, fretboard, live, media, model, render, score, sheets, vision
-from guitarcv.library import Library, NeedsNeck
+from guitarvision import audio, fretboard, live, media, model, render, score, sheets, vision
+from guitarvision.library import Library, NeedsNeck
 
 WEB = Path(__file__).with_name("web")
 KINDS = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -463,7 +463,7 @@ def refresh_old(library: Library, worker) -> None:
 def open_server(port: int) -> ThreadingHTTPServer:
     """The app on the user's own library, at this port or one of the next."""
     if sys.platform != "darwin":
-        raise RuntimeError("Guitar Vision Pro only runs on a Mac")
+        raise RuntimeError("Guitar Vision only runs on a Mac")
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is missing. Install it with `brew install ffmpeg` (see brew.sh), then try again")
     library = Library()
@@ -482,7 +482,7 @@ def open_server(port: int) -> ThreadingHTTPServer:
 def serve(clip: str | None = None, port: int = PORT, open_browser: bool = True) -> None:
     server = open_server(port)
     url = f"http://127.0.0.1:{server.server_port}/" + (f"workshop#{clip}" if clip else "")
-    print(f"Guitar Vision Pro is running at {url}\nLeave this window open while you use it. Press Ctrl+C to stop.")
+    print(f"Guitar Vision is running at {url}\nLeave this window open while you use it. Press Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(url)
     try:

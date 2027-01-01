@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from guitarcv import score, sheets
-from guitarcv.library import Library
-from guitarcv.theory import STANDARD_TUNING
+from guitarvision import score, sheets
+from guitarvision.library import Library
+from guitarvision.theory import STANDARD_TUNING
 
 
 def note(time, string, fret, how=""):

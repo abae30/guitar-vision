@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from guitarcv import audio, fretboard, render, tabfile, techniques
-from guitarcv.audio import Note
-from guitarcv.library import merge
-from guitarcv.theory import Position
+from guitarvision import audio, fretboard, render, tabfile, techniques
+from guitarvision.audio import Note
+from guitarvision.library import merge
+from guitarvision.theory import Position
 
 
 def line(*points, seconds=2.0):

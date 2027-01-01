@@ -6,9 +6,9 @@ import urllib.request
 import numpy as np
 import pytest
 
-from guitarcv import app, cache, evaluate, library, model
-from guitarcv.library import Library
-from guitarcv.theory import Position, candidates
+from guitarvision import app, cache, evaluate, library, model
+from guitarvision.library import Library
+from guitarvision.theory import Position, candidates
 
 
 def note(time, string, fret, **more):
@@ -147,7 +147,7 @@ def test_video_can_be_seeked(server):
 
 def test_page_and_library_load(server):
     _, url = server
-    assert b"Guitar Vision Pro" in fetch(url + "/")[1]
+    assert b"Guitar Vision" in fetch(url + "/")[1]
     assert json.loads(fetch(url + "/api/library")[1])["clips"][0]["name"] == "a"
 
 
@@ -262,7 +262,7 @@ def test_page_says_when_the_program_has_changed(server, monkeypatch):
 
 
 def test_untrained_model_matches_the_hand_set_rules():
-    from guitarcv import fretboard, vision
+    from guitarvision import fretboard, vision
     tips = np.array([fretboard.press_point(2, 5)] * 4)
     frames = [vision.Frame(i / 30, np.eye(3), tips) for i in range(60)]
     sound = {"brightness": np.full(200, 1000.0)}
@@ -271,7 +271,7 @@ def test_untrained_model_matches_the_hand_set_rules():
 
 
 def test_rhythm_can_be_set_and_follows_its_clip(server, monkeypatch):
-    from guitarcv import audio
+    from guitarvision import audio
     clips, url = server
     monkeypatch.setattr(audio, "listen", lambda video: {"notes": np.zeros((0, 6))})
     (clips.output / "a.json").write_text(json.dumps([note(1 + i * 0.3, 4, 5) for i in range(12)]))
@@ -287,7 +287,7 @@ def test_rhythm_can_be_set_and_follows_its_clip(server, monkeypatch):
 
 
 def test_bars_start_where_the_chord_changes(clips, monkeypatch):
-    from guitarcv import audio
+    from guitarvision import audio
     monkeypatch.setattr(audio, "listen", lambda video: {"notes": np.zeros((0, 6))})
     chords = [[(1, 3), (2, 2), (3, 0)], [(2, 0), (3, 2), (4, 3)], [(0, 0), (1, 2), (2, 2)]]
     # A pick-up strum of the first chord, then four quarter strums of each.
@@ -298,7 +298,7 @@ def test_bars_start_where_the_chord_changes(clips, monkeypatch):
 
 
 def test_full_chords_are_only_shown_never_saved(server, monkeypatch):
-    from guitarcv import audio
+    from guitarvision import audio
     clips, url = server
     monkeypatch.setattr(audio, "listen", lambda video: {"notes": np.zeros((0, 6))})
     clips.prediction("a").write_text(json.dumps([note(1 + i * 0.5, *p) for i in range(4) for p in ((1, 3), (2, 2), (3, 0), (4, 1))]))
@@ -343,7 +343,7 @@ def pluck(midi, falloff, seconds=1.0):
 
 
 def test_overtones_tell_an_open_string():
-    from guitarcv import audio
+    from guitarvision import audio
     rows = np.array([[0.0, 1.0, 59, 0.9, 0.9, 0.5], [1.0, 1.0, 59, 0.9, 0.9, 0.5]])
     samples = np.concatenate([pluck(59, 2), pluck(59, 7)])
     bright, dull = audio.ring(samples, rows)

@@ -40,6 +40,6 @@ def record(path: Path, seconds: float, camera: str = CAMERA, microphone: str = M
     if subprocess.run(command(path, seconds, camera, microphone, size)).returncode:
         raise RuntimeError(
             "ffmpeg could not record. Check that your terminal has Camera and Microphone "
-            "permission in System Settings > Privacy & Security, and run `guitarcv devices`."
+            "permission in System Settings > Privacy & Security, and run `guitarvision devices`."
         )
     print(f"Saved {path}")

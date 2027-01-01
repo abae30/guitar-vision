@@ -6,10 +6,10 @@ import zipfile
 import numpy as np
 import pytest
 
-from guitarcv import align, audio, model, render, tabfile, techniques
-from guitarcv.audio import Note
-from guitarcv.library import Library
-from guitarcv.theory import Position
+from guitarvision import align, audio, model, render, tabfile, techniques
+from guitarvision.audio import Note
+from guitarvision.library import Library
+from guitarvision.theory import Position
 
 
 def written(track):
@@ -237,7 +237,7 @@ def test_untrained_techniques_are_what_the_rules_say():
 def test_filling_in_over_the_web(clip):
     import threading
     from test_review import fetch, refused
-    from guitarcv import app
+    from guitarvision import app
     lib, _, text, _ = clip
     for path in (lib.proxy("a"), lib.neck("a")):
         path.write_text("{}")

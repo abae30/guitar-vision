@@ -681,7 +681,7 @@ wheels = [
 ]
 
 [[package]]
-name = "guitarcv"
+name = "guitarvision"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

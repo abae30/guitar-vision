@@ -6,11 +6,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from guitarcv import fretboard
-from guitarcv.cache import cached
-from guitarcv.hand import HandTracker
-from guitarcv.media import PROXY_FPS
-from guitarcv.theory import Position
+from guitarvision import fretboard
+from guitarvision.cache import cached
+from guitarvision.hand import HandTracker
+from guitarvision.media import PROXY_FPS
+from guitarvision.theory import Position
 
 VERSION = 3  # of the saved analysis
 FINGERTIPS = (8, 12, 16, 20)  # index, middle, ring, pinky

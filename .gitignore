@@ -8,8 +8,7 @@
 
 # Made or downloaded here
 /models/
-/Guitar Vision Pro.app/
-/Guitar CV.app/
+/Guitar Vision.app/
 .venv/
 .cache/
 .pytest_cache/

@@ -7,8 +7,8 @@ hammer-on starts from, and what the chords are called.
 
 import numpy as np
 
-from guitarcv import chords, fusion, render, rhythm
-from guitarcv.render import Strike
+from guitarvision import chords, fusion, render, rhythm
+from guitarvision.render import Strike
 
 LINKED = 1.5  # seconds a string may have been silent for a slide to start from its last note
 

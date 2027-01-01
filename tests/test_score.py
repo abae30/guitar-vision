@@ -2,9 +2,9 @@
 
 import pytest
 
-from guitarcv import chords, score
-from guitarcv.render import Strike
-from guitarcv.theory import STANDARD_TUNING
+from guitarvision import chords, score
+from guitarvision.render import Strike
+from guitarvision.theory import STANDARD_TUNING
 
 
 def shape(text):

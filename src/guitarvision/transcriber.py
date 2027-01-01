@@ -9,9 +9,9 @@ same code can be run on a saved clip and scored; `live.py` feeds it from a camer
 import librosa
 import numpy as np
 
-from guitarcv import audio, model, polynet, techniques
-from guitarcv.audio import FRAME, HOP, PITCH_HOP
-from guitarcv.media import SAMPLE_RATE
+from guitarvision import audio, model, polynet, techniques
+from guitarvision.audio import FRAME, HOP, PITCH_HOP
+from guitarvision.media import SAMPLE_RATE
 
 FRESH = 150  # frames of sound in a quick look
 RENEW = 50  # of those, how many of the newest to believe

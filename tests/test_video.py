@@ -2,8 +2,8 @@ import cv2
 import numpy as np
 import pytest
 
-from guitarcv import fretboard, vision
-from guitarcv.theory import Position
+from guitarvision import fretboard, vision
+from guitarvision.theory import Position
 
 # A board seen slightly tilted: (x_mm, y_mm) -> pixels.
 TRUE_H = np.array([[2.6, 0.1, 200.0], [0.25, 2.8, 300.0], [0.00005, 0.0, 1.0]])

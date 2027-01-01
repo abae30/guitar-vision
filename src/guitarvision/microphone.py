@@ -16,7 +16,7 @@ import numpy as np
 import sounddevice as sd
 import soxr
 
-from guitarcv.media import SAMPLE_RATE
+from guitarvision.media import SAMPLE_RATE
 
 SLACK = 0.06  # seconds the sound may run late before it is corrected
 SURE = 1.0  # seconds it must have been late for: single blocks are often stamped wrongly

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import guitarpro
 
-from guitarcv.audio import Note
-from guitarcv.fusion import Choice
-from guitarcv.rhythm import BAR
-from guitarcv.theory import STANDARD_TUNING, note_name
+from guitarvision.audio import Note
+from guitarvision.fusion import Choice
+from guitarvision.rhythm import BAR
+from guitarvision.theory import STANDARD_TUNING, note_name
 
 LABELS = ("E", "A", "D", "G", "B", "e")  # index 0 = low E
 
