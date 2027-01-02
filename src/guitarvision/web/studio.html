@@ -29,6 +29,7 @@
       <label id="tempo-box"><input id="tempo" type="number" min="30" max="300" step="1" aria-label="Tempo"> BPM</label>
       <button id="check">Double-check</button>
       <details class="menu"><summary aria-label="More"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/></svg></summary><div>
+        <a id="download" download hidden>Download video</a>
         <button id="go-back">Go back to the earlier version</button>
         <a id="workshop" href="/workshop">Open in the workshop</a>
         <button id="remove" class="danger">Remove recording</button>
@@ -47,7 +48,7 @@
 
   <div id="split">
     <div id="side">
-      <div id="screen"><video id="video" playsinline preload="auto"></video><canvas id="picture" width="1280" height="720"></canvas></div>
+      <div id="screen"><video id="video" playsinline preload="auto"></video><canvas id="picture" width="1280" height="720"></canvas><canvas id="overlay" width="1280" height="720" hidden></canvas></div>
       <div id="side-tools">
         <button id="fix"><svg viewBox="0 0 24 24" class="line" aria-hidden="true"><path d="M3 7h18M3 17h18M7 5v14M12.5 5v14M17 5v14"/></svg>Fix fret lines</button>
         <label id="mirror-box"><input id="mirror" type="checkbox" class="toggle"> Mirror</label>
@@ -74,6 +75,7 @@
   <footer id="player" class="glass" hidden>
     <button id="play" class="round" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
     <span id="at">0:00</span><input id="scrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position"><span id="length">0:00</span>
+    <div class="segments" role="group" aria-label="How the tab is shown"><button id="show-whole">Whole tab</button><button id="show-growing">As played</button></div>
     <div class="segments" role="group" aria-label="What to hear"><button id="hear-video">Recording</button><button id="hear-tab">Tab</button></div>
     <button id="click-saved" class="round small" aria-pressed="false" aria-label="Metronome" title="Metronome"><svg viewBox="0 0 24 24" class="line" aria-hidden="true"><path d="M8.5 4h7l3.5 16H5zM12 15l6-9M6.3 15h11.4"/></svg></button>
   </footer>

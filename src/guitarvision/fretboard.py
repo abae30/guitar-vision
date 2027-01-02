@@ -116,6 +116,64 @@ def transfer(source: np.ndarray, homography: np.ndarray, target: np.ndarray) -> 
     return found, int(inliers.sum())
 
 
+def snap(gray: np.ndarray, homography: np.ndarray) -> np.ndarray:
+    """Move a nearly right neck until its frets lie on the fret wires in the picture.
+
+    A neck matched from another recording is often a few millimetres out, and skewed. All frets
+    are tried together: they are unevenly spaced, so only the right place fits many of them at
+    once. Where nothing fits well, the neck is returned as it was.
+    """
+    for _ in range(3):  # wires that lean are seen more sharply once the lean is taken out
+        better = _snap(gray, homography)
+        if better is None:
+            break
+        homography = better
+    return homography
+
+
+def _snap(gray: np.ndarray, homography: np.ndarray) -> np.ndarray | None:
+    """One step towards the wires, or None if it would not be a clear gain."""
+    scale, half = 4.0, 22.0  # pixels per mm, and how far across the neck to look
+    flat_to_board = np.array([[1 / scale, 0, 0], [0, 1 / scale, -half], [0, 0, 1]])
+    size = (int(fret_x(LAST_FRET) * scale), int(2 * half * scale))
+    flat = cv2.warpPerspective(gray, homography @ flat_to_board, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+    # Keep what is bright and narrow along the neck: wires, but not strings or the wall behind.
+    wires = cv2.morphologyEx(flat, cv2.MORPH_TOPHAT, np.ones((1, int(4 * scale) | 1), np.uint8)).astype(float)
+    along = np.arange(size[0]) / scale
+    frets = np.array([fret_x(f) for f in range(1, LAST_FRET)])
+    sides = []  # the half of the neck on the low E side, and the other
+    for rows in (slice(4, size[1] // 2 - 4), slice(size[1] // 2 + 4, size[1] - 4)):
+        profile = np.median(wires[rows], axis=0)
+        # No wire counts for more than another, however it catches the light.
+        sides.append(np.minimum(profile / max(np.percentile(profile, 93), 8), 1))
+
+    def fits(profile, moves):
+        """How much wire lies under the frets, for each (shift, stretch, bend). 1 is all of them."""
+        at = frets + moves @ np.stack([np.ones_like(frets), frets / 300, (frets / 300) ** 2])
+        return np.interp(at, along, profile, left=0, right=0).mean(axis=-1)
+
+    def best(profiles, around, *steps):
+        """The move near `around` that fits best; of those that fit about as well, the nearest."""
+        moves = around + np.stack(np.meshgrid(*steps, indexing="ij"), axis=-1).reshape(-1, 3)
+        score = sum(fits(p, moves) for p in profiles) / len(profiles) - 0.004 * np.abs(moves[:, 0] - around[0])
+        return moves[score.argmax()]
+
+    # First the neck as a whole, then how far each side of it still wants to go.
+    whole = best(sides, np.zeros(3), np.arange(-10, 10.1, 0.25), np.arange(-6, 6.1, 0.75), np.arange(-3, 3.1, 1.0))
+    low, high = (best([p], whole, np.arange(-3, 3.1, 0.25), np.arange(-4, 4.1, 0.5), np.zeros(1)) for p in sides)
+    after = (fits(sides[0], low) + fits(sides[1], high)) / 2
+    before = (fits(sides[0], np.zeros(3)) + fits(sides[1], np.zeros(3))) / 2
+    if after < 0.45 or after < before + 0.02:
+        return None
+    corners = np.array([(fret_x(f), s * half) for f in (0, 20) for s in (-1, 1)])
+    x = corners[:, 0] / 300
+    move_low, move_high = (np.stack([np.ones(4), x, x**2], axis=1) @ m for m in (low, high))
+    moved = corners.copy()
+    # The two sides were read half way out, `half` apart.
+    moved[:, 0] += (move_low + move_high) / 2 + (move_high - move_low) * corners[:, 1] / half
+    return cv2.getPerspectiveTransform(corners.astype(np.float32), project(homography, moved).astype(np.float32))
+
+
 class NeckTracker:
     """Follow the neck from a reference frame.
 

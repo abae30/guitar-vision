@@ -2,6 +2,8 @@
 
 Play your guitar in front of your Mac or iPhone, and the tab writes itself while you play.
 
+[![Watch the demo on YouTube](https://img.youtube.com/vi/tUIMcEgqCv0/maxresdefault.jpg)](https://www.youtube.com/watch?v=tUIMcEgqCv0)
+
 Any pitch can be played in several places on a guitar, so sound alone cannot say which string
 and fret you used. Guitar Vision listens for the notes **and** watches your fretting hand, and puts
 the two together. Everything runs on your Mac; no video or sound leaves it.
@@ -67,6 +69,12 @@ four dots onto your frets. After that it finds the neck by itself.
 - **Pause** leaves out what you play until you resume.
 - **Stop** saves the tab as it stands. Drag the divider beside the video to resize it.
 - A recording stops by itself after 15 minutes, or 15 seconds after its page is closed.
+
+Under the video, **As played** replays the recording the way it looked while you made it: the fret
+lines, your fingertips and each note's fret are drawn on the video, and the tab is written as it goes.
+A recording that was never analysed is analysed first. **Whole tab** shows all of it at once.
+
+**Download video**, in a recording's **⋯** menu, saves a copy of it with its sound, to use elsewhere.
 
 Click a note in a saved tab to jump there. **Double-check** analyses a recording again in full. It
 shows what it would change, and you decide which tab to keep.

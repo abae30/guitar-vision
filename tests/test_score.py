@@ -63,3 +63,9 @@ def test_nothing_played():
 def test_the_line_knows_where_it_is_across_a_pause():
     grid = {"tempo": 60, "starts": [{"at": 0.0, "step": 0}, {"at": 5.0, "step": 32, "early": 0.0}]}
     assert score.beat_times(grid) == [[0.0, 0], [5.0, 20.0], [5.0, 32]]
+
+
+def test_a_fast_run_on_one_string_is_not_a_chord():
+    run = [{"time": 1 + 0.097 * i, "string": 4, "fret": fret, "midi": 59 + fret} for i, fret in enumerate([12, 0, 10, 0, 9, 0])]
+    drawn = score.free(score.timed(run))["columns"]
+    assert [n["fret"] for c in drawn for n in c["notes"]] == [12, 0, 10, 0, 9, 0]

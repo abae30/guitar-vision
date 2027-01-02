@@ -497,6 +497,8 @@ class Take:
         return homography if self.gone < 5 else None
 
     def _found(self, index: int, gray: np.ndarray, homography: np.ndarray, sure: float) -> None:
+        if sure < np.inf:  # what a person marked is left as it is
+            homography = fretboard.snap(gray, homography)
         tracker = fretboard.NeckTracker(gray, homography)
         with self.changed:
             if sure < self.sure and self.tracker is not None:

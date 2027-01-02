@@ -34,6 +34,20 @@ def test_fit_needs_two_frets():
         fretboard.fit(marks((5, 5)))
 
 
+def test_lines_snap_onto_the_fret_wires():
+    picture = np.full((720, 2200), 40, np.uint8)
+    for fret in range(25):
+        x = fretboard.fret_x(fret)
+        ends = fretboard.project(TRUE_H, [(x, -24), (x, 24)]).astype(int)
+        cv2.line(picture, tuple(map(int, ends[0])), tuple(map(int, ends[1])), 220, 3)
+    off = TRUE_H @ np.array([[1.0, 0, 6], [0, 1, 0], [0, 0, 1]])  # 6 mm along the neck
+    points = [(fretboard.fret_x(n), 0) for n in (1, 5, 12)]
+    found = fretboard.project(fretboard.snap(picture, off), points)
+    assert np.allclose(found, fretboard.project(TRUE_H, points), atol=2.0)
+    blank = np.full_like(picture, 40)
+    assert fretboard.snap(blank, off) is off  # nothing to go by
+
+
 def test_finger_position_picks_between_same_pitch_positions():
     g3 = [Position(0, 15), Position(1, 10), Position(2, 5), Position(3, 0)]
     for truth in g3[:3]:

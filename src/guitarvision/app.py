@@ -148,7 +148,8 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
         found = []
         for name in sheets.names(library):
             job = worker.status.get(name)
-            found.append({**sheets.summary(library, name), "job": job, "finishing": name in busy, "video": name in videos})
+            found.append({**sheets.summary(library, name), "job": job, "finishing": name in busy, "video": name in videos,
+                          "traced": name in videos and library.ready(name)})  # whether neck and hand are known
         return {"build": build, "outdated": code_time() != started, "version": worker.version, "recordings": found}
 
     def settled(name: str) -> None:
@@ -188,6 +189,7 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
         found, _ = vision.analyse(library.proxy(name), library.neck(name))
         return {
             "fps": media.PROXY_FPS,
+            "width": fretboard.read_frame(library.proxy(name)).shape[1],  # what the neck's pixels refer to
             "neck": [[float(f"{v:.6g}") for v in (f.homography / f.homography[2, 2]).ravel()] for f in found],
             "fingers": [None if f.fingers is None else np.round(f.fingers, 1).ravel().tolist() for f in found],
         }
@@ -277,6 +279,13 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
                 end = {"text": ".txt", "guitar-pro": ".gp5"}[what]
                 self.reply(library.prediction(name).with_suffix(end).read_bytes(), "application/octet-stream",
                            extra={"Content-Disposition": f'attachment; filename="{name}{end}"'})
+            elif what == "download":
+                # The recording itself, picture and sound, as a file to keep.
+                if name in finishing():
+                    raise RuntimeError("its video is still being finished. Try again in a moment")
+                video = library.video(name)
+                self.send_video(video, {"Content-Type": "application/octet-stream",
+                                        "Content-Disposition": f'attachment; filename="{video.name}"'})
             elif what == "video":
                 # A live recording can be played as it is; it has a small copy only once it was analysed.
                 self.send_video(library.proxy(name) if library.proxy(name).exists() else library.video(name))
@@ -411,7 +420,7 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
             finally:
                 pieces.close()
 
-        def send_video(self, path: Path):
+        def send_video(self, path: Path, headers: dict | None = None):
             """Browsers can only seek if the server answers byte ranges."""
             size = path.stat().st_size
             wanted = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
@@ -427,7 +436,7 @@ def make_server(library: Library, port: int = 0, film: Path | None = None) -> Th
             try:
                 self.send_response(status)
                 for key, value in {"Content-Type": "video/mp4", "Content-Length": str(end - start + 1),
-                                   "Cache-Control": "no-cache", **extra}.items():
+                                   "Cache-Control": "no-cache", **extra, **(headers or {})}.items():
                     self.send_header(key, value)
                 self.end_headers()
                 with path.open("rb") as handle:

@@ -7,6 +7,8 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const enc = encodeURIComponent;
 const saved = new Score($("tab")), live = new Score(el("div"), {live: true});
 $("tab").after(live.host);
+const again = new Score(el("div"), {live: true});  // a saved tab, written once more as the video plays
+$("tab").after(again.host);
 const picture = $("picture"), paper = $("paper"), video = $("video");
 
 // The workshop shows this page on top of itself to record. It only records then, and says how it went.
@@ -62,6 +64,7 @@ function drawList() {
         el("b", {textContent: r.name}), el("span", {className: "side", textContent: minutes(r.length)}),
         el("span", {className: r.ready && !r.job ? "chords" : "", textContent: about}), el("span", {className: "side", textContent: when})),
       el("details", {className: "menu"}, el("summary", {innerHTML: $("bar").querySelector("summary").innerHTML, ariaLabel: `More for ${r.name}`}), el("div", {},
+        ...r.video && !r.finishing ? [el("a", {textContent: "Download video", href: "/api/download/" + enc(r.name), download: ""})] : [],
         el("button", {textContent: "Rename", onclick: () => renameRow(row, r.name)}),
         el("button", {className: "danger", textContent: "Remove", onclick: () => remove(r.name)}))));
     return row;
@@ -93,10 +96,10 @@ const go = name => { location.hash = name ? enc(name) : ""; };
 function route() {
   if (running) return;
   open = decodeURIComponent(location.hash.slice(1)) || null; shown = null; peeking = false;
-  stopFixing(); hush(); video.pause(); video.removeAttribute("src"); delete video.dataset.name; video.load();
-  $("home").hidden = Boolean(open); $("desk").hidden = !open;
+  stopFixing(); traced = null; requested = false; drawOverlay(); hush(); video.pause(); video.removeAttribute("src"); delete video.dataset.name; video.load();
+  $("home").hidden = Boolean(open); $("desk").hidden = !open; $("download").hidden = true;
   if (!open) { document.title = "Guitar Vision"; listed = ""; drawList(); return refresh(); }
-  layout(false); say(""); saved.set({columns: []}); saved.cursor(undefined); following = true; paper.scrollTop = 0; $("empty").hidden = true;
+  layout(false); say(""); saved.set({columns: []}); saved.cursor(undefined); rewrite(); again.set({columns: []}); again.cursor(undefined); following = true; paper.scrollTop = 0; $("empty").hidden = true;
   load();
 }
 addEventListener("hashchange", route);
@@ -104,7 +107,7 @@ function layout(playing, name) {
   document.title = playing ? "Recording" : open;
   $("home").hidden = true; $("desk").hidden = false;
   $("controls").hidden = !playing; $("player").hidden = playing; $("saved-tools").hidden = playing; $("back").hidden = playing; $("changes").hidden = true;
-  picture.hidden = !playing; video.hidden = playing; $("mirror-box").hidden = !playing; $("tab").hidden = playing; live.host.hidden = !playing;
+  picture.hidden = !playing; video.hidden = playing; $("mirror-box").hidden = !playing; live.host.hidden = !playing; showTab(playing);
   $("name").disabled = playing; $("name").textContent = playing ? name : open; nameForm(false); $("side-text").textContent = ""; $("latest").hidden = true; $("count-in").hidden = true;
 }
 $("back").onclick = () => go(null);
@@ -117,7 +120,7 @@ async function load() {
   try { data = await api(`tab/${enc(name)}${peeking ? "" : "?new=1"}`); } catch (error) { if (name === open) say(error.message, true); return; }
   if (name !== open || running) return;
   if (!data.ready) return location.replace("/workshop#" + enc(name));
-  shown = data; version = known.version; hush(); saved.set(data.score); arrange(data.score);
+  shown = data; version = known.version; hush(); saved.set(data.score); arrange(data.score); rewrite(); showAt(video.currentTime);
   $("empty").hidden = data.notes > 0; $("empty").textContent = "No notes were heard in this recording.";
   $("with-bars").setAttribute("aria-pressed", data.beat === "bars"); $("without-bars").setAttribute("aria-pressed", data.beat === "free");
   $("tempo-box").hidden = data.beat !== "bars"; $("tempo").value = data.set ? Math.round(data.set) : data.tempo;
@@ -138,11 +141,13 @@ async function follow() {
   if (!r) return;
   if (shown && version !== known.version && !r.job) return load();
   const job = r.job, checking = Boolean(job?.stage);
-  if (!fix || job?.error) say(job?.error || (checking ? `Double-checking: ${job.stage.toLowerCase()}${job.fraction ? ` ${Math.round(job.fraction * 100)}%` : ""}` : ""), Boolean(job?.error));
+  if (!fix || job?.error) say(job?.error || (checking ? `${requested && !r.traced ? "Getting the fret lines ready" : "Double-checking"}: ${job.stage.toLowerCase()}${job.fraction ? ` ${Math.round(job.fraction * 100)}%` : ""}` : ""), Boolean(job?.error));
   $("check").disabled = checking || r.finishing || !r.video || Boolean(shown?.changes);
   const ready = r.video && !r.finishing;
+  if (growing && ready) await trace(r);
+  $("download").hidden = !ready; $("download").href = "/api/download/" + enc(open);
   $("play").disabled = $("scrub").disabled = !ready; $("fix").disabled = !ready || checking;
-  if (!fix) $("side-text").textContent = ready ? "" : r.finishing ? "Finishing the video. The tab is ready." : "This recording has no video.";
+  if (!fix) $("side-text").textContent = ready ? (growing && requested && !r.traced && !job ? "The neck could not be found, so there are no lines to show. Press \u201cFix fret lines\u201d." : "") : r.finishing ? "Finishing the video. The tab is ready." : "This recording has no video.";
   if (ready && video.dataset.name !== open) { video.dataset.name = open; video.src = "/api/video/" + enc(open); }
 }
 async function act(path, body = {}) { try { await api(`${path}/${enc(open)}`, body); peeking = false; await refresh(); await load(); } catch (error) { say(error.message, true); } }
@@ -218,8 +223,71 @@ $("scrub").oninput = e => { following = true; video.currentTime = Number(e.targe
 function showAt(time) {
   if (running) return;
   $("scrub").value = time; $("at").textContent = minutes(time);
-  inView(saved.cursor(time));
+  if (growing) grow(time);
+  drawOverlay(time);
+  inView((growing ? again : saved).cursor(time));
 }
+
+// ---------- the tab, whole or as it was played
+let growing = localStorage.getItem("shows") === "growing", written = -1;
+const rewrite = () => { written = -1; };
+function showTab(playing) {
+  $("tab").hidden = playing || growing; again.host.hidden = playing || !growing;
+  $("show-growing").setAttribute("aria-pressed", growing); $("show-whole").setAttribute("aria-pressed", !growing);
+  if (!playing) $("mirror-box").hidden = !growing;
+}
+/** Write what has been played by this moment, the way it appeared while recording. */
+function grow(time) {
+  if (!shown?.score) return;
+  const {bars, columns, tempo, beats} = shown.score, played = (c, bar) => (c.time ?? saved.timeOf(bar * 16 + c.step)) <= time + 0.03;
+  const part = columns ? columns.filter(c => played(c)) : bars.map((cells, i) => cells.filter(c => played(c, i)));
+  while (!columns && part.length && !part.at(-1).length) part.pop();
+  const all = columns ? part : part.flat(), count = all.length;
+  const fresh = time - 2, amber = all.filter(c => c.time >= fresh).length;  // the newest are amber, as while recording
+  if (count === written && amber === ambered) return;
+  if (count < written || written < 0) again.ahead = 0;  // went back: drop the bars that were ahead
+  written = count; ambered = amber;
+  again.set(columns ? {columns: part, fresh} : {bars: part, tempo, beats, fresh});
+}
+// ---------- the lines and dots on the video, as while recording
+const overlay = $("overlay");
+let traced = null, requested = false, ambered = 0;
+/** Fetch where the neck and hand were in every picture, working it out first if nobody has. */
+async function trace(r) {
+  const name = open;
+  try {
+    if (!r.traced) {
+      if (!requested && !r.job) { requested = true; await api("process/" + enc(name), {}); await refresh(); }
+    } else if (traced?.name !== name || traced.version !== known.version) {
+      traced = {name, version: known.version};
+      const found = await api("frames/" + enc(name));
+      if (traced?.name === name) { Object.assign(traced, found); drawOverlay(video.currentTime); }
+    }
+  } catch (error) { say(error.message, true); }
+}
+function drawOverlay(time = video.currentTime) {
+  const on = growing && !running && !fix && traced?.name === open && Boolean(traced?.neck) && video.videoWidth > 0;
+  overlay.hidden = !on;
+  video.style.transform = growing && !running && mirrored() ? "scaleX(-1)" : "";
+  if (!on) return;
+  overlay.height = Math.round(overlay.width * video.videoHeight / video.videoWidth);  // also wipes it
+  const i = Math.min(Math.max(Math.round(time * traced.fps), 0), traced.neck.length - 1), k = overlay.width / traced.width;
+  const neck = traced.neck[i];
+  if (!neck || neck.every((v, n) => v === (n % 4 ? 0 : 1))) return;  // not found yet at this moment
+  const c = overlay.getContext("2d"), u = overlay.width / (overlay.clientWidth || overlay.width);
+  const h = flip(neck.map((v, n) => n < 6 ? v * k : v)), fingers = traced.fingers[i];
+  drawGrid(c, h, u);
+  c.lineWidth = 2.5 * u;
+  if (fingers) for (let f = 0; f < 8; f += 2) dot(c, through(h, [fingers[f], fingers[f + 1]]), 6 * u, null, "#ff9f0a");
+  for (const n of notes) if (time >= n.time && time - n.time < Math.min(n.length + 0.25, 0.8)) dot(c, through(h, spot(n)), 12 * u, "#c8281b", "#fff", n.fret);
+}
+for (const [id, value] of [["show-growing", true], ["show-whole", false]]) $(id).onclick = () => {
+  growing = value; localStorage.setItem("shows", value ? "growing" : "whole"); rewrite(); showTab(false);
+  following = true; row = null; paper.scrollTop = 0;
+  listed = ""; const r = known.recordings.find(r => r.name === open);
+  if (r) follow();
+  requestAnimationFrame(() => showAt(video.currentTime));  // once it has been drawn at its width
+};
 function playback() {
   if (video.paused || running) return;
   requestAnimationFrame(playback);
@@ -234,7 +302,7 @@ function playback() {
   if ($("click-saved").getAttribute("aria-pressed") === "true") for (const c of clicks) if (c.time >= from && c.time < to) sound.beat(c.time - smooth, c.first);
   sent = to;
 }
-$("tab").onclick = e => { const at = saved.timeAt(e.clientX, e.clientY); if (at !== undefined && !$("play").disabled) { following = true; video.currentTime = at; showAt(at); } };
+$("tab").onclick = again.host.onclick = e => { const at = (growing ? again : saved).timeAt(e.clientX, e.clientY); if (at !== undefined && !$("play").disabled) { following = true; video.currentTime = at; showAt(at); } };
 addEventListener("keydown", e => {
   if (e.key !== " " || running || $("desk").hidden || document.querySelector("dialog[open]") || e.target.closest("input:not([type=range]), select, button, summary, a")) return;
   e.preventDefault(); toggle();
@@ -437,7 +505,7 @@ function tick() {
 // ---------- the picture
 const mirrored = () => $("mirror").checked;
 $("mirror").checked = localStorage.getItem("live-mirror") !== "no";
-$("mirror").onchange = () => localStorage.setItem("live-mirror", mirrored() ? "yes" : "no");
+$("mirror").onchange = () => { localStorage.setItem("live-mirror", mirrored() ? "yes" : "no"); if (!running) drawOverlay(); };
 const flip = h => mirrored() ? [0, 1, 2].map(i => picture.width * h[6 + i] - h[i]).concat(h.slice(3)) : h;
 const unit = () => picture.width / (picture.clientWidth || picture.width);
 function drawImage(image) {
@@ -532,6 +600,7 @@ $("fix").onclick = async () => {
       placeDots(now.neck); await refreshFix();
     }
   } catch (error) { fix = null; return say(error.message, true); }
+  overlay.hidden = true;
   $("side").classList.add("fixing"); $("fixing").hidden = false; $("side-tools").hidden = true; $("side-text").textContent = "";
   picture.hidden = false; video.hidden = true;
   if (Number(localStorage.getItem("side")) < 0.55) { fix.side = localStorage.getItem("side"); setSide(0.58); }
@@ -541,7 +610,7 @@ function stopFixing() {
   if (!fix) return;
   if (fix.side) setSide(Number(fix.side));
   fix = null; $("side").classList.remove("fixing"); $("fixing").hidden = true; $("side-tools").hidden = false;
-  if (!running) { picture.hidden = true; video.hidden = false; say(""); }
+  if (!running) { picture.hidden = true; video.hidden = false; say(""); drawOverlay(); }
 }
 $("fix-cancel").onclick = stopFixing;
 $("fix-save").onclick = async () => {

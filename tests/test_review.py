@@ -138,6 +138,14 @@ def refused(code, *args, **kwargs):
     assert error.value.code == code
 
 
+def test_video_can_be_downloaded(server):
+    url = server[1]
+    with urllib.request.urlopen(url + "/api/download/a") as response:
+        assert response.headers["Content-Disposition"] == 'attachment; filename="a.mov"'
+        assert response.read() == b"a video"  # the recording, not the small copy
+    refused(404, url + "/api/download/nothing")
+
+
 def test_video_can_be_seeked(server):
     _, url = server
     assert fetch(url + "/api/video/a", headers={"Range": "bytes=10-19"}) == (206, bytes(range(10, 20)))

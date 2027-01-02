@@ -24,7 +24,17 @@ def timed(notes: list[dict]) -> list[Timed]:
 def _groups(notes: list[Timed]) -> list[list[Timed]]:
     """Notes struck together."""
     found = fusion.strikes([a for a, _, _ in notes], [n["midi"] for _, _, n in notes], [b for _, b, _ in notes])
-    return [[notes[i] for i in group] for group in found]
+    groups: list[list[Timed]] = []
+    for indices in found:
+        groups.append([])
+        for i in indices:
+            note = notes[i][2]
+            # A string sounds one note at a time, so a fast run on one is not a strum. A removed
+            # note and its replacement do share a moment.
+            if any(n["string"] == note["string"] and "gone" not in (n.get("mark"), note.get("mark")) for _, _, n in groups[-1]):
+                groups.append([])
+            groups[-1].append(notes[i])
+    return groups
 
 
 def _strike(group: list[Timed], step: int = 0, length: int = 1) -> Strike:
