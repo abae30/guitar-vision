@@ -2,7 +2,9 @@
 
 Play your guitar in front of your Mac or iPhone, and the tab writes itself while you play.
 
-[![Watch the demo on YouTube](https://img.youtube.com/vi/tUIMcEgqCv0/maxresdefault.jpg)](https://www.youtube.com/watch?v=tUIMcEgqCv0)
+[![Watch the demo on YouTube](docs/demo.jpg)](https://www.youtube.com/watch?v=tUIMcEgqCv0)
+
+**[▶ Watch the 2-minute demo on YouTube](https://www.youtube.com/watch?v=tUIMcEgqCv0)**
 
 Any pitch can be played in several places on a guitar, so sound alone cannot say which string
 and fret you used. Guitar Vision listens for the notes **and** watches your fretting hand, and puts
