@@ -2,8 +2,6 @@
 
 Play your guitar in front of your Mac or iPhone, and the tab writes itself while you play.
 
-[![Watch the demo on YouTube](docs/demo.jpg)](https://www.youtube.com/watch?v=tUIMcEgqCv0)
-
 **[▶ Watch the 2-minute demo on YouTube](https://www.youtube.com/watch?v=tUIMcEgqCv0)**
 
 Any pitch can be played in several places on a guitar, so sound alone cannot say which string
